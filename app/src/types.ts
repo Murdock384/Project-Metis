@@ -20,6 +20,29 @@ export interface TaskCreatePayload {
   category?: string | null;
 }
 
+export interface TaskUpdatePayload extends Partial<TaskCreatePayload> {
+  status?: TaskStatus;
+}
+
+export interface UserPreference {
+  id: number;
+  user_id: number;
+  work_start_hour: number;
+  work_end_hour: number;
+  horizon_days: number;
+  slot_minutes: number;
+  peak_focus_start_hour: number;
+  peak_focus_end_hour: number;
+  min_break_minutes: number;
+  max_daily_task_minutes: number;
+  preferred_categories: string[];
+  disliked_categories: string[];
+}
+
+export type UserPreferenceUpdate = Partial<
+  Omit<UserPreference, "id" | "user_id">
+>;
+
 export interface ScheduledEvent {
   id: number;
   task_id: number;

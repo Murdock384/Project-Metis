@@ -1,0 +1,276 @@
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useMutation } from "@tanstack/react-query";
+import dayjs from "dayjs";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { errorMessage } from "../api/errors";
+import { deleteEvent, updateEvent } from "../api/events";
+import { deleteTask } from "../api/tasks";
+import {
+  AppText,
+  Badge,
+  Button,
+  Card,
+  Icon,
+  IconButton,
+  layout,
+  Message,
+  SampleBadge,
+  Screen,
+} from "../components/ui";
+import { useEvents, useRefresh, useTasks, useToggleDone } from "../hooks/useMetisData";
+import { RootStackParamList } from "../navigation/types";
+import { sampleTravel } from "../sample";
+import { colors, radii } from "../theme";
+import { categoryStyle } from "../theme/categories";
+import {
+  formatDay,
+  formatDuration,
+  formatRange,
+  minutesBetween,
+  toLocalIso,
+} from "../utils/time";
+
+type Props = NativeStackScreenProps<RootStackParamList, "TaskDetails">;
+
+export function TaskDetailsScreen({ navigation, route }: Props) {
+  const events = useEvents();
+  const tasks = useTasks();
+  const refresh = useRefresh();
+  const toggleDone = useToggleDone();
+  const [adjusting, setAdjusting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const event = events.data?.find((item) => item.id === route.params.eventId);
+  const task = tasks.data?.find((item) => item.id === event?.task_id);
+
+  const adjust = useMutation({
+    mutationFn: (vars: { id: number; start: dayjs.Dayjs; end: dayjs.Dayjs }) =>
+      updateEvent(vars.id, {
+        start_time: toLocalIso(vars.start),
+        end_time: toLocalIso(vars.end),
+      }),
+    onSuccess: refresh,
+  });
+  // Deleting the event (not the task) returns the task to the pending list.
+  const unschedule = useMutation({
+    mutationFn: deleteEvent,
+    onSuccess: async () => {
+      navigation.goBack();
+      await refresh();
+    },
+  });
+  const remove = useMutation({
+    mutationFn: deleteTask,
+    onSuccess: async () => {
+      navigation.goBack();
+      await refresh();
+    },
+  });
+
+  const back = <IconButton icon="arrow-back" label="Back" onPress={navigation.goBack} />;
+
+  if (!event) {
+    return (
+      <Screen title="Task details" left={back}>
+        <Message tone={events.error ? "error" : "info"}>
+          {events.error
+            ? errorMessage(events.error)
+            : events.isLoading
+              ? "Loading..."
+              : "This item is no longer on your calendar."}
+        </Message>
+      </Screen>
+    );
+  }
+
+  const start = dayjs(event.start_time);
+  const end = dayjs(event.end_time);
+  const minutes = minutesBetween(event.start_time, event.end_time);
+  const category = categoryStyle(event.category);
+  const done = task?.status === "done";
+  const busy =
+    adjust.isPending || unschedule.isPending || remove.isPending || toggleDone.isPending;
+  const error = adjust.error ?? unschedule.error ?? remove.error ?? toggleDone.error;
+
+  const shift = (amount: number) =>
+    adjust.mutate({
+      id: event.id,
+      start: start.add(amount, "minute"),
+      end: end.add(amount, "minute"),
+    });
+  const resize = (amount: number) =>
+    adjust.mutate({ id: event.id, start, end: end.add(amount, "minute") });
+
+  return (
+    <Screen
+      title="Task details"
+      left={back}
+      right={
+        <Button
+          compact
+          variant="outline"
+          icon="edit"
+          label="Edit"
+          onPress={() =>
+            navigation.navigate("AddTask", { taskId: event.task_id, eventId: event.id })
+          }
+        />
+      }
+      footer={
+        <>
+          <Button
+            label={done ? "Mark as not done" : "Mark done"}
+            icon={done ? "undo" : "check-circle-outline"}
+            loading={toggleDone.isPending}
+            disabled={busy}
+            onPress={() => toggleDone.mutate({ taskId: event.task_id, done: !done })}
+          />
+          <View style={styles.footerRow}>
+            <Button
+              compact
+              variant="tonal"
+              icon="update"
+              label={adjusting ? "Hide times" : "Reschedule"}
+              onPress={() => setAdjusting(!adjusting)}
+              style={layout.flex}
+            />
+            <Button
+              compact
+              variant="ghost"
+              icon="redo"
+              label="Unschedule"
+              disabled={busy || done}
+              onPress={() => unschedule.mutate(event.id)}
+              style={layout.flex}
+            />
+          </View>
+        </>
+      }
+    >
+      {error ? <Message tone="error">{errorMessage(error)}</Message> : null}
+
+      <View style={layout.wrap}>
+        {event.category ? (
+          <Badge label={event.category.toUpperCase()} background={category.tint} />
+        ) : null}
+        <Badge label={event.source === "manual" ? "FIXED" : "FLEXIBLE"} />
+        {done ? <Badge label="DONE" background={colors.tertiaryFixed} /> : null}
+      </View>
+      <AppText variant="h1">{event.task_title}</AppText>
+
+      <Card style={layout.row}>
+        <View style={styles.circle}>
+          <Icon name="schedule" />
+        </View>
+        <View style={layout.flex}>
+          <AppText variant="h3">{formatRange(event.start_time, event.end_time)}</AppText>
+          <AppText variant="caption" color={colors.textMuted}>
+            {formatDay(event.start_time)} · {formatDuration(minutes)}
+          </AppText>
+        </View>
+      </Card>
+
+      {adjusting ? (
+        <Card style={styles.stack}>
+          <AppText variant="caption" color={colors.textMuted}>
+            Move
+          </AppText>
+          <View style={styles.footerRow}>
+            <Button compact variant="outline" label="-15 min" disabled={busy} onPress={() => shift(-15)} style={layout.flex} />
+            <Button compact variant="outline" label="+15 min" disabled={busy} onPress={() => shift(15)} style={layout.flex} />
+            <Button compact variant="outline" label="+1 day" disabled={busy} onPress={() => shift(1440)} style={layout.flex} />
+          </View>
+          <AppText variant="caption" color={colors.textMuted}>
+            Length
+          </AppText>
+          <View style={styles.footerRow}>
+            <Button compact variant="outline" label="-15 min" disabled={busy || minutes <= 15} onPress={() => resize(-15)} style={layout.flex} />
+            <Button compact variant="outline" label="+15 min" disabled={busy} onPress={() => resize(15)} style={layout.flex} />
+          </View>
+        </Card>
+      ) : null}
+
+      {task ? (
+        <Card style={styles.metrics}>
+          {[
+            { label: "Difficulty", value: `${task.difficulty}/5` },
+            { label: "Urgency", value: `${task.urgency}/5` },
+            { label: "Estimate", value: formatDuration(task.estimated_minutes) },
+          ].map((metric) => (
+            <View key={metric.label} style={styles.metric}>
+              <AppText variant="caption" color={colors.textMuted}>
+                {metric.label}
+              </AppText>
+              <AppText variant="bodyStrong">{metric.value}</AppText>
+            </View>
+          ))}
+        </Card>
+      ) : null}
+
+      <View style={layout.between}>
+        <AppText variant="h2">Travel</AppText>
+        <SampleBadge style={styles.selfCenter} />
+      </View>
+      <Card style={styles.travel}>
+        <View style={styles.circle}>
+          <Icon name="directions-transit" color={colors.travelSlate} />
+        </View>
+        <View style={layout.flex}>
+          <AppText variant="label" color={colors.textMuted}>
+            LEAVE BY
+          </AppText>
+          <AppText variant="h3">{sampleTravel.leaveBy}</AppText>
+        </View>
+        <View>
+          <AppText variant="label" color={colors.textMuted}>
+            DURATION
+          </AppText>
+          <AppText variant="h3">{sampleTravel.minutes} min</AppText>
+        </View>
+      </Card>
+
+      {confirmingDelete ? (
+        <Card style={styles.stack}>
+          <AppText>Delete this task and remove it from your calendar?</AppText>
+          <View style={styles.footerRow}>
+            <Button compact variant="outline" label="Keep it" onPress={() => setConfirmingDelete(false)} style={layout.flex} />
+            <Button compact variant="danger" label="Delete" loading={remove.isPending} disabled={busy} onPress={() => remove.mutate(event.task_id)} style={layout.flex} />
+          </View>
+        </Card>
+      ) : (
+        <Button
+          compact
+          variant="ghost"
+          icon="delete-outline"
+          label="Delete task"
+          onPress={() => setConfirmingDelete(true)}
+        />
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  circle: {
+    width: 48,
+    height: 48,
+    borderRadius: radii.full,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surfaceLow,
+  },
+  stack: { gap: 10 },
+  footerRow: { flexDirection: "row", gap: 10 },
+  metrics: { flexDirection: "row" },
+  metric: { flex: 1, alignItems: "center", gap: 2 },
+  travel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: colors.outlineVariant,
+  },
+  selfCenter: { alignSelf: "center" },
+});
