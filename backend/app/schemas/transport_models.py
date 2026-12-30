@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 from app.schemas.event import EventRead
+from app.schemas.location import LocationInput
 
 
 class TransportProvider(StrEnum):
@@ -35,24 +36,6 @@ class RefreshReason(StrEnum):
     RUNNING_EARLY = "running_early"
     LOCATION_CHANGED = "location_changed"
     TARGET_EVENT_CHANGED = "target_event_changed"
-
-
-class Coordinates(BaseModel):
-    latitude: float = Field(ge=-90, le=90)
-    longitude: float = Field(ge=-180, le=180)
-
-
-class LocationInput(BaseModel):
-    label: str | None = Field(default=None, max_length=200)
-    address: str | None = Field(default=None, max_length=500)
-    place_id: str | None = Field(default=None, max_length=255)
-    coordinates: Coordinates | None = None
-
-    @model_validator(mode="after")
-    def require_location_value(self):
-        if not any((self.address, self.place_id, self.coordinates)):
-            raise ValueError("Provide an address, place_id, or coordinates")
-        return self
 
 
 class TransportEventRequest(BaseModel):

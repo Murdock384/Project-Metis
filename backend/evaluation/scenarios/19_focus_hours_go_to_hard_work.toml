@@ -1,0 +1,26 @@
+description = "A hard task gets the focus hours, even when an easier task is more important"
+needs = "metis"
+now = 2027-01-04T08:00:00
+
+[preferences]
+max_daily_minutes = 360
+
+[[tasks]]
+title = "Prove theorem"
+minutes = 180
+importance = 3
+difficulty = 5
+deadline = 2027-01-04T22:00:00
+
+[[tasks]]
+title = "Fill in grant form"
+minutes = 180
+importance = 5
+difficulty = 2
+deadline = 2027-01-04T22:00:00
+
+[expect]
+fully_scheduled = ["Prove theorem", "Fill in grant form"]
+
+[expect.starts_at]
+"Prove theorem" = 2027-01-04T09:00:00

@@ -77,7 +77,7 @@ export function CalendarScreen() {
 
   const calendarEvents: CalendarEvent[] = (eventsQuery.data ?? []).map(
     (event) => ({
-      title: event.task_title,
+      title: event.title,
       start: new Date(event.start_time),
       end: new Date(event.end_time),
       raw: event,

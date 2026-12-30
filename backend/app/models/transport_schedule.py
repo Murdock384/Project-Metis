@@ -5,6 +5,7 @@ from datetime import datetime
 from sqlalchemy import JSON, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.clock import utcnow
 from app.db.base import Base
 
 
@@ -33,7 +34,7 @@ class TransportSchedule(Base):
     safety_buffer_minutes: Mapped[int] = mapped_column(default=10)
 
     current_revision: Mapped[int] = mapped_column(default=1)
-    generated_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    generated_at: Mapped[datetime] = mapped_column(default=utcnow)
     valid_until: Mapped[datetime | None] = mapped_column(nullable=True)
     route_departure_time: Mapped[datetime]
     safe_leave_time: Mapped[datetime]
@@ -45,8 +46,8 @@ class TransportSchedule(Base):
     navigation_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     route_steps_json: Mapped[list] = mapped_column(JSON, default=list)
 
-    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
     scheduled_event: Mapped["ScheduledEvent"] = relationship(
         "ScheduledEvent", foreign_keys=[scheduled_event_id], back_populates="transport_schedule"
@@ -65,7 +66,7 @@ class TransportRouteRevision(Base):
     transport_schedule_id: Mapped[int] = mapped_column(ForeignKey("transport_schedules.id"), index=True)
     revision: Mapped[int]
     refresh_reason: Mapped[str] = mapped_column(String(30), default="initial")
-    generated_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
+    generated_at: Mapped[datetime] = mapped_column(default=utcnow)
     route_departure_time: Mapped[datetime]
     safe_leave_time: Mapped[datetime]
     estimated_arrival_time: Mapped[datetime]

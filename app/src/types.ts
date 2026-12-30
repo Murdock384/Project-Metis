@@ -22,12 +22,15 @@ export interface TaskCreatePayload {
 
 export interface ScheduledEvent {
   id: number;
-  task_id: number;
-  task_title: string;
+  // Commitments and trips have no task.
+  task_id: number | null;
+  task_title: string | null;
+  title: string;
+  event_type: "task" | "commitment" | "transport";
   category: string | null;
   start_time: string;
   end_time: string;
-  source: "scheduler" | "manual";
+  source: "scheduler" | "manual" | "transport";
   calendar_event_id: string | null;
 }
 

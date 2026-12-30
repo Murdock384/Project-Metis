@@ -25,6 +25,8 @@ EDITABLE_FIELDS = (
     "max_daily_task_minutes",
     "preferred_categories",
     "disliked_categories",
+    "home_location",
+    "decision_mode",
 )
 
 

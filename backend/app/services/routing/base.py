@@ -1,6 +1,7 @@
-from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, Self
+
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from app.schemas.transport_models import (
     LocationInput,
@@ -22,8 +23,9 @@ class ProviderNotImplementedError(RouteProviderError):
     """A known provider has deliberately not been integrated yet."""
 
 
-@dataclass(frozen=True)
-class RouteCalculationRequest:
+class RouteCalculationRequest(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
     origin: LocationInput
     destination: LocationInput
     travel_mode: TravelMode
@@ -34,9 +36,11 @@ class RouteCalculationRequest:
     compute_alternatives: bool = True
     revision: int = 1
 
-    def __post_init__(self) -> None:
+    @model_validator(mode="after")
+    def check_one_time_is_set(self) -> Self:
         if (self.routing_arrival_time is None) == (self.departure_time is None):
             raise ValueError("Set exactly one of routing_arrival_time or departure_time")
+        return self
 
 
 class RouteProvider(Protocol):

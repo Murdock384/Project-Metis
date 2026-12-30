@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     peak_focus_start_hour: int = 9
     peak_focus_end_hour: int = 12
     min_break_minutes: int = 0
-    max_daily_task_minutes: int = 8 * 60
+    max_daily_task_minutes: int = 5 * 60
 
     cors_origins: list[str] = ["*"]
 

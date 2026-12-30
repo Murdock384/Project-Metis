@@ -1,0 +1,15 @@
+description = "An event that starts before work hours still blocks the time after 08:00"
+needs = "baseline"
+now = 2027-01-04T07:00:00
+
+[[calendar]]
+title = "Dentist"
+start = 2027-01-04T07:30:00
+end = 2027-01-04T10:00:00
+
+[[tasks]]
+title = "Reply to supervisor"
+minutes = 60
+
+[expect.starts_at]
+"Reply to supervisor" = 2027-01-04T10:00:00

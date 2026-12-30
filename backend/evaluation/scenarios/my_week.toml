@@ -1,0 +1,97 @@
+# A realistic week to test with: a master's student with a part-time job.
+# Change anything, then run from backend/:
+#   uv run python -m evaluation.check --only my_week --random 0
+# importance and difficulty go from 1 (low) to 5 (high). Times are local.
+
+description = "Master's student with a part-time job, commuting, and a messy to-do list"
+needs = "metis"
+now = 2027-01-11T08:00:00   # when the plan is made (a Monday)
+
+# Things at a fixed time
+calendar = [
+  # Monday
+  { title = "Commute", start = 2027-01-11T09:15:00, end = 2027-01-11T10:00:00 },
+  { title = "Lecture", start = 2027-01-11T10:00:00, end = 2027-01-11T11:30:00 },
+  { title = "Seminar", start = 2027-01-11T11:45:00, end = 2027-01-11T13:15:00 },
+  { title = "Lunch", start = 2027-01-11T13:15:00, end = 2027-01-11T14:00:00 },
+  { title = "Commute", start = 2027-01-11T14:00:00, end = 2027-01-11T14:45:00 },
+  { title = "Dinner", start = 2027-01-11T19:00:00, end = 2027-01-11T20:00:00 },
+  # Tuesday
+  { title = "Lunch", start = 2027-01-12T12:30:00, end = 2027-01-12T13:15:00 },
+  { title = "Commute", start = 2027-01-12T13:15:00, end = 2027-01-12T14:00:00 },
+  { title = "Part-time job", start = 2027-01-12T14:00:00, end = 2027-01-12T18:00:00 },
+  { title = "Commute", start = 2027-01-12T18:00:00, end = 2027-01-12T18:45:00 },
+  { title = "Dinner", start = 2027-01-12T19:00:00, end = 2027-01-12T20:00:00 },
+  # Wednesday
+  { title = "Commute", start = 2027-01-13T08:15:00, end = 2027-01-13T09:00:00 },
+  { title = "Lab", start = 2027-01-13T09:00:00, end = 2027-01-13T12:00:00 },
+  { title = "Lunch", start = 2027-01-13T12:00:00, end = 2027-01-13T13:00:00 },
+  { title = "Supervisor meeting", start = 2027-01-13T13:00:00, end = 2027-01-13T13:45:00 },
+  { title = "Commute", start = 2027-01-13T13:45:00, end = 2027-01-13T14:30:00 },
+  { title = "Gym", start = 2027-01-13T17:30:00, end = 2027-01-13T19:00:00 },
+  { title = "Dinner", start = 2027-01-13T19:15:00, end = 2027-01-13T20:15:00 },
+  # Thursday
+  { title = "Lunch", start = 2027-01-14T12:30:00, end = 2027-01-14T13:15:00 },
+  { title = "Commute", start = 2027-01-14T13:15:00, end = 2027-01-14T14:00:00 },
+  { title = "Part-time job", start = 2027-01-14T14:00:00, end = 2027-01-14T18:00:00 },
+  { title = "Commute", start = 2027-01-14T18:00:00, end = 2027-01-14T18:45:00 },
+  { title = "Dinner", start = 2027-01-14T19:00:00, end = 2027-01-14T20:00:00 },
+  # Friday
+  { title = "Commute", start = 2027-01-15T09:15:00, end = 2027-01-15T10:00:00 },
+  { title = "Lecture", start = 2027-01-15T10:00:00, end = 2027-01-15T11:30:00 },
+  { title = "Commute", start = 2027-01-15T11:30:00, end = 2027-01-15T12:15:00 },
+  { title = "Lunch", start = 2027-01-15T12:30:00, end = 2027-01-15T13:15:00 },
+  { title = "Out with friends", start = 2027-01-15T18:30:00, end = 2027-01-15T22:00:00 },
+  # Saturday
+  { title = "Lunch", start = 2027-01-16T13:00:00, end = 2027-01-16T14:00:00 },
+  { title = "Gym", start = 2027-01-16T16:00:00, end = 2027-01-16T17:30:00 },
+  { title = "Dinner", start = 2027-01-16T19:00:00, end = 2027-01-16T20:00:00 },
+  # Sunday
+  { title = "Lunch with family", start = 2027-01-17T12:30:00, end = 2027-01-17T15:30:00 },
+  { title = "Dinner", start = 2027-01-17T19:00:00, end = 2027-01-17T20:00:00 },
+]
+
+# Things to get done. Leave out the deadline if there isn't a real one.
+tasks = [
+  # Studying
+  { title = "Thesis: write method chapter", minutes = 360, importance = 5, difficulty = 5, splittable = true, min_session_minutes = 60, deadline = 2027-01-17T22:00:00 },
+  { title = "Slides for supervisor", minutes = 60, importance = 5, difficulty = 3, deadline = 2027-01-13T13:00:00 },
+  { title = "Statistics assignment", minutes = 180, importance = 4, difficulty = 5, splittable = true, min_session_minutes = 45, deadline = 2027-01-14T23:59:00 },
+  { title = "Lab report", minutes = 120, importance = 4, difficulty = 4, splittable = true, earliest_start = 2027-01-13T12:00:00, deadline = 2027-01-15T18:00:00 },
+  { title = "Read papers for seminar", minutes = 90, importance = 3, difficulty = 3, splittable = true, deadline = 2027-01-18T11:00:00 },
+  { title = "Group project: my part", minutes = 90, importance = 3, difficulty = 3, deadline = 2027-01-16T20:00:00 },
+  # Life admin
+  { title = "Pay rent", minutes = 10, importance = 5, difficulty = 1, deadline = 2027-01-12T20:00:00 },
+  { title = "Email landlord about heating", minutes = 15, importance = 4, difficulty = 1, deadline = 2027-01-12T17:00:00 },
+  { title = "Book dentist", minutes = 10, importance = 3, difficulty = 1, deadline = 2027-01-15T16:00:00 },
+  { title = "Residence permit form", minutes = 60, importance = 5, difficulty = 3, deadline = 2027-01-15T15:00:00 },
+  # Home
+  { title = "Groceries", minutes = 60, importance = 4, difficulty = 1, deadline = 2027-01-12T21:00:00 },
+  { title = "Laundry", minutes = 45, importance = 3, difficulty = 1, deadline = 2027-01-15T18:00:00 },
+  { title = "Clean flat", minutes = 90, importance = 2, difficulty = 1 },
+  # Someday
+  { title = "Update CV", minutes = 60, importance = 2, difficulty = 3 },
+  { title = "Gift for Mum", minutes = 45, importance = 3, difficulty = 1, deadline = 2027-01-17T12:00:00 },
+]
+
+# What a good plan must do. Edit or delete these if you change the tasks.
+[expect]
+fully_scheduled = ["Thesis: write method chapter", "Slides for supervisor", "Statistics assignment", "Lab report", "Read papers for seminar", "Group project: my part", "Pay rent", "Email landlord about heating", "Book dentist", "Residence permit form", "Groceries", "Laundry", "Clean flat", "Update CV", "Gift for Mum"]
+
+[expect.ends_by]
+"Pay rent" = 2027-01-11T22:00:00
+"Slides for supervisor" = 2027-01-12T22:00:00
+"Statistics assignment" = 2027-01-13T22:00:00
+"Residence permit form" = 2027-01-14T22:00:00
+"Lab report" = 2027-01-14T22:00:00
+"Thesis: write method chapter" = 2027-01-16T22:00:00
+
+[expect.shortest_session]
+"Thesis: write method chapter" = 60
+"Statistics assignment" = 45
+
+# Hard work never starts after 20:00
+[expect.starts_between]
+"Thesis: write method chapter" = [8, 20]
+"Statistics assignment" = [8, 20]
+"Lab report" = [8, 20]

@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
-from app.core.config import settings
+from app.clock import utcnow
 from app.schemas.transport_models import (
     LocationInput,
     RoutePlan,
@@ -25,27 +25,19 @@ from app.services.routing.base import (
     RouteProviderError,
 )
 
-
-FIELD_MASK = ",".join(
-    [
-        "routes.duration",
-        "routes.distanceMeters",
-        "routes.legs.steps.travelMode",
-        "routes.legs.steps.duration",
-        "routes.legs.steps.distanceMeters",
-        "routes.legs.steps.navigationInstruction",
-        "routes.legs.steps.transitDetails",
-        "routes.legs.steps.startLocation",
-        "routes.legs.steps.endLocation",
-    ]
-)
+FIELD_MASK = "routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.duration,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.startLocation,routes.legs.steps.endLocation"
 
 
 class GoogleRoutesProvider:
     provider = TransportProvider.GOOGLE
 
+    def __init__(self, api_key: str | None, base_url: str, timeout_seconds: float) -> None:
+        self._api_key = api_key
+        self._base_url = base_url
+        self._timeout_seconds = timeout_seconds
+
     async def calculate_route(self, request: RouteCalculationRequest) -> list[RoutePlan]:
-        if not settings.google_maps_api_key:
+        if not self._api_key:
             raise ProviderConfigurationError("GOOGLE_MAPS_API_KEY is not configured")
 
         body: dict = {
@@ -61,11 +53,13 @@ class GoogleRoutesProvider:
 
         headers = {
             "Content-Type": "application/json",
-            "X-Goog-Api-Key": settings.google_maps_api_key,
+            "X-Goog-Api-Key": self._api_key,
             "X-Goog-FieldMask": FIELD_MASK,
         }
         try:
-            data = await asyncio.to_thread(_post_json, settings.google_routes_base_url, body, headers)
+            data = await asyncio.to_thread(
+                _post_json, self._base_url, body, headers, self._timeout_seconds
+            )
         except TimeoutError as exc:
             raise RouteProviderError("Google Routes request timed out") from exc
         except HTTPError as exc:
@@ -81,18 +75,15 @@ class GoogleRoutesProvider:
         return [_to_plan(route, request) for route in routes]
 
 
-def _post_json(url: str, body: dict, headers: dict[str, str]) -> dict:
+def _post_json(url: str, body: dict, headers: dict[str, str], timeout: float) -> dict:
     request = Request(
         url,
         data=json.dumps(body).encode("utf-8"),
         headers=headers,
         method="POST",
     )
-    try:
-        with urlopen(request, timeout=settings.google_routes_timeout_seconds) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except TimeoutError:
-        raise
+    with urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 
 def _to_waypoint(location: LocationInput) -> dict:
@@ -181,7 +172,7 @@ def _to_plan(route: dict, request: RouteCalculationRequest) -> RoutePlan:
         plan_id=uuid4(),
         revision=request.revision,
         provider=TransportProvider.GOOGLE,
-        generated_at=datetime.now(UTC),
+        generated_at=utcnow(),
         route_departure_time=route_departure,
         safe_leave_time=safe_leave,
         estimated_arrival_time=route_arrival,

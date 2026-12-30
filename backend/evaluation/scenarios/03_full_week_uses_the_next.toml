@@ -1,0 +1,19 @@
+description = "With the first seven days full, a task moves to day eight instead of being dropped"
+needs = "baseline"
+now = 2027-01-04T07:00:00
+
+[preferences]
+horizon_days = 30
+slot_minutes = 5
+
+[[calendar]]
+title = "Conference trip"
+start = 2027-01-04T00:00:00
+end = 2027-01-11T00:00:00
+
+[[tasks]]
+title = "Do laundry"
+minutes = 60
+
+[expect.starts_at]
+"Do laundry" = 2027-01-11T08:00:00

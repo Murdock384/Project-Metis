@@ -3,18 +3,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.preferences import get_or_create_preference
+from app.clock import utcnow
 from app.core.config import settings
 from app.db.base import get_db
-from app.models.scheduled_event import ScheduledEvent
 from app.models.task import Task
-from app.schemas.event import EventRead, ScheduleRunResult
-from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
-from app.services.scheduler_service import (
-    BusyBlock,
-    SchedulableTask,
-    SchedulerPreferences,
-    schedule_pending_tasks,
-)
+from app.schemas.event import ScheduleRunResult
+from app.schemas.task import TaskCreate, TaskRead, TaskUpdate, coherence_error
+from app.services.event_service import to_event_read
+from app.services.planning_service import schedule_pending_tasks
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -42,7 +38,14 @@ def update_task(task_id: int, payload: TaskUpdate, db: Session = Depends(get_db)
     task = db.get(Task, task_id)
     if task is None or task.user_id != settings.dev_user_id:
         raise HTTPException(status_code=404, detail="Task not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    paired = ("min_session_minutes", "max_session_minutes", "deadline", "earliest_start")
+    merged = {field: updates.get(field, getattr(task, field)) for field in paired}
+    error = coherence_error(merged)
+    if error is not None:
+        raise HTTPException(status_code=422, detail=error)
+
+    for field, value in updates.items():
         setattr(task, field, value)
     db.commit()
     db.refresh(task)
@@ -61,91 +64,12 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 
 @router.post("/schedule", response_model=ScheduleRunResult)
 def run_scheduler(db: Session = Depends(get_db)):
-    """Run the OR-Tools scheduler over all pending tasks for the dev user,
-    creating `ScheduledEvent` rows for whatever it manages to fit."""
-    pending_tasks = db.scalars(
-        select(Task).where(Task.user_id == settings.dev_user_id, Task.status == "pending")
-    ).all()
-
-    existing_events = db.scalars(
-        select(ScheduledEvent).where(ScheduledEvent.user_id == settings.dev_user_id)
-    ).all()
-
-    if not pending_tasks:
-        return ScheduleRunResult(scheduled_count=0, skipped_count=0, events=[])
-
-    schedulable = [
-        SchedulableTask(
-            id=t.id,
-            urgency=t.urgency,
-            difficulty=t.difficulty,
-            estimated_minutes=t.estimated_minutes,
-            category=t.category,
-        )
-        for t in pending_tasks
-    ]
-    busy = [BusyBlock(start_time=e.start_time, end_time=e.end_time) for e in existing_events]
-
-    preference = get_or_create_preference(db)
-    prefs = SchedulerPreferences(
-        work_start_hour=preference.work_start_hour,
-        work_end_hour=preference.work_end_hour,
-        horizon_days=preference.horizon_days,
-        slot_minutes=preference.slot_minutes,
-        peak_focus_start_hour=preference.peak_focus_start_hour,
-        peak_focus_end_hour=preference.peak_focus_end_hour,
-        min_break_minutes=preference.min_break_minutes,
-        max_daily_task_minutes=preference.max_daily_task_minutes,
-        preferred_categories=list(preference.preferred_categories or []),
-        disliked_categories=list(preference.disliked_categories or []),
+    """Schedule all pending tasks for the dev user around the existing calendar."""
+    events, scheduled_count, skipped_count = schedule_pending_tasks(
+        db, settings.dev_user_id, get_or_create_preference(db), utcnow()
     )
-
-    results = schedule_pending_tasks(schedulable, busy, prefs)
-
-    created_events: list[ScheduledEvent] = []
-    scheduled_count = 0
-    skipped_count = 0
-    tasks_by_id = {t.id: t for t in pending_tasks}
-
-    for result in results:
-        task = tasks_by_id[result.task_id]
-        if not result.scheduled:
-            skipped_count += 1
-            continue
-        event = ScheduledEvent(
-            task_id=task.id,
-            user_id=settings.dev_user_id,
-            title=task.title,
-            event_type="task",
-            start_time=result.start_time,
-            end_time=result.end_time,
-            source="scheduler",
-        )
-        task.status = "scheduled"
-        db.add(event)
-        created_events.append(event)
-        scheduled_count += 1
-
-    db.commit()
-    for event in created_events:
-        db.refresh(event)
-
-    events_read = [
-        EventRead(
-            id=e.id,
-            task_id=e.task_id,
-            task_title=tasks_by_id[e.task_id].title,
-            title=e.title,
-            event_type=e.event_type,
-            category=tasks_by_id[e.task_id].category,
-            start_time=e.start_time,
-            end_time=e.end_time,
-            source=e.source,
-            calendar_event_id=e.calendar_event_id,
-        )
-        for e in created_events
-    ]
-
     return ScheduleRunResult(
-        scheduled_count=scheduled_count, skipped_count=skipped_count, events=events_read
+        scheduled_count=scheduled_count,
+        skipped_count=skipped_count,
+        events=[to_event_read(event, event.task) for event in events],
     )

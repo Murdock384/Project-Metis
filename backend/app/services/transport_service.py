@@ -1,38 +1,36 @@
-"""Application service for previewing, persisting, and refreshing journeys."""
+"""Application service for previewing, persisting, and refreshing journeys.
 
-from datetime import UTC, datetime, timedelta
+Loads and saves; the decisions are made in `app/core/`. Route providers are
+passed in by the caller.
+"""
+
+from collections.abc import Mapping
+from datetime import datetime
+from uuid import NAMESPACE_URL, uuid5
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.scheduling.overlap import OverlapRule
+from app.core.transport.route_scorer import RouteScorer
+from app.core.transport.trip_timing import TripTiming
 from app.models.scheduled_event import ScheduledEvent
 from app.models.transport_schedule import TransportRouteRevision, TransportSchedule
 from app.schemas.transport_models import (
     LocationInput,
     RefreshReason,
     RoutePlan,
+    RouteStep,
     TransportEventRequest,
     TransportProvider,
 )
-from app.services.routing import GoogleRoutesProvider, JakdojadeRouteProvider
 from app.services.routing.base import RouteCalculationRequest, RouteProvider
+
+Providers = Mapping[TransportProvider, RouteProvider]
 
 
 class TransportConflictError(Exception):
     pass
-
-
-def _as_utc(value: datetime) -> datetime:
-    """Restore UTC metadata after SQLite's timezone-less datetime round trip."""
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-
-
-def get_provider(provider: TransportProvider) -> RouteProvider:
-    if provider == TransportProvider.GOOGLE:
-        return GoogleRoutesProvider()
-    if provider == TransportProvider.JAKDOJADE:
-        return JakdojadeRouteProvider()
-    raise ValueError(f"Unknown transport provider: {provider}")
 
 
 def _target_arrival_time(
@@ -45,13 +43,14 @@ def _target_arrival_time(
         raise LookupError("Target event not found")
     # A linked destination event is authoritative: when it moves, refreshes
     # automatically retain the user's intent to get there for its start.
-    return _as_utc(target.start_time)
+    return target.start_time
 
 
 async def preview_transport(
     db: Session,
     user_id: int,
     request: TransportEventRequest,
+    providers: Providers,
     *,
     departure_time: datetime | None = None,
     origin_override: LocationInput | None = None,
@@ -60,7 +59,9 @@ async def preview_transport(
     if request.transport_mode.value != "transit" and departure_time is None:
         raise ValueError("Arrival-by planning is currently supported only for transit")
     desired_arrival = _target_arrival_time(db, user_id, request)
-    routing_arrival = desired_arrival - timedelta(minutes=request.destination_buffer_minutes)
+    routing_arrival = TripTiming.routing_arrival(
+        desired_arrival, request.destination_buffer_minutes
+    )
     calculation = RouteCalculationRequest(
         origin=origin_override or request.starting_location,
         destination=request.destination_location,
@@ -72,10 +73,8 @@ async def preview_transport(
         compute_alternatives=request.compute_alternatives,
         revision=revision,
     )
-    candidates = await get_provider(request.provider).calculate_route(calculation)
-    # The Google default is usually good, but this deterministic scoring keeps
-    # behaviour stable across providers and favors fewer transfers on ties.
-    return min(candidates, key=lambda plan: (plan.duration_minutes, plan.transfer_count))
+    candidates = await providers[request.provider].calculate_route(calculation)
+    return RouteScorer.best(candidates)
 
 
 def _title(destination: LocationInput) -> str:
@@ -89,16 +88,16 @@ def _ensure_no_conflict(
     *,
     excluded_event_id: int | None = None,
 ) -> None:
-    statement = select(ScheduledEvent).where(
-        ScheduledEvent.user_id == user_id,
-        ScheduledEvent.start_time < plan.estimated_arrival_time,
-        ScheduledEvent.end_time > plan.safe_leave_time,
-    )
+    statement = select(ScheduledEvent).where(ScheduledEvent.user_id == user_id)
     if excluded_event_id is not None:
         statement = statement.where(ScheduledEvent.id != excluded_event_id)
-    conflict = db.scalar(statement)
-    if conflict is not None:
+    taken = [(event.start_time, event.end_time) for event in db.scalars(statement)]
+    if OverlapRule.collides(plan.safe_leave_time, plan.estimated_arrival_time, taken):
         raise TransportConflictError("The transport plan overlaps an existing calendar event")
+
+
+def _steps_json(plan: RoutePlan) -> list[dict]:
+    return [step.model_dump(mode="json") for step in plan.steps]
 
 
 def _write_plan(schedule: TransportSchedule, plan: RoutePlan) -> None:
@@ -113,7 +112,7 @@ def _write_plan(schedule: TransportSchedule, plan: RoutePlan) -> None:
     schedule.transfer_count = plan.transfer_count
     schedule.summary = plan.summary
     schedule.navigation_url = str(plan.navigation_url) if plan.navigation_url else None
-    schedule.route_steps_json = [step.model_dump(mode="json") for step in plan.steps]
+    schedule.route_steps_json = _steps_json(plan)
 
 
 def _add_revision(schedule: TransportSchedule, plan: RoutePlan, reason: str) -> None:
@@ -128,16 +127,16 @@ def _add_revision(schedule: TransportSchedule, plan: RoutePlan, reason: str) -> 
             safe_leave_time=plan.safe_leave_time,
             estimated_arrival_time=plan.estimated_arrival_time,
             summary=plan.summary,
-            route_steps_json=[step.model_dump(mode="json") for step in plan.steps],
+            route_steps_json=_steps_json(plan),
             selected=True,
         )
     )
 
 
 async def create_transport_event(
-    db: Session, user_id: int, request: TransportEventRequest
+    db: Session, user_id: int, request: TransportEventRequest, providers: Providers
 ) -> tuple[ScheduledEvent, RoutePlan]:
-    plan = await preview_transport(db, user_id, request)
+    plan = await preview_transport(db, user_id, request, providers)
     _ensure_no_conflict(db, user_id, plan)
 
     event = ScheduledEvent(
@@ -146,39 +145,35 @@ async def create_transport_event(
         title=_title(request.destination_location),
         event_type="transport",
         source="transport",
+        pinned=True,
+        location=request.destination_location.model_dump(mode="json"),
         start_time=plan.safe_leave_time,
         end_time=plan.estimated_arrival_time,
     )
-    db.add(event)
-    db.flush()
+    try:
+        db.add(event)
+        db.flush()
 
-    schedule = TransportSchedule(
-        scheduled_event_id=event.id,
-        target_event_id=request.target_event_id,
-        user_id=user_id,
-        provider=request.provider.value,
-        transport_mode=request.transport_mode.value,
-        origin_json=request.starting_location.model_dump(mode="json"),
-        destination_json=request.destination_location.model_dump(mode="json"),
-        requested_arrival_time=_target_arrival_time(db, user_id, request),
-        destination_buffer_minutes=request.destination_buffer_minutes,
-        safety_buffer_minutes=request.safety_buffer_minutes,
-        current_revision=plan.revision,
-        generated_at=plan.generated_at,
-        route_departure_time=plan.route_departure_time,
-        safe_leave_time=plan.safe_leave_time,
-        estimated_arrival_time=plan.estimated_arrival_time,
-        duration_minutes=plan.duration_minutes,
-        distance_meters=plan.distance_meters,
-        transfer_count=plan.transfer_count,
-        summary=plan.summary,
-        navigation_url=str(plan.navigation_url) if plan.navigation_url else None,
-        route_steps_json=[step.model_dump(mode="json") for step in plan.steps],
-    )
-    db.add(schedule)
-    db.flush()
-    _add_revision(schedule, plan, "initial")
-    db.commit()
+        schedule = TransportSchedule(
+            scheduled_event_id=event.id,
+            target_event_id=request.target_event_id,
+            user_id=user_id,
+            provider=request.provider.value,
+            transport_mode=request.transport_mode.value,
+            origin_json=request.starting_location.model_dump(mode="json"),
+            destination_json=request.destination_location.model_dump(mode="json"),
+            requested_arrival_time=_target_arrival_time(db, user_id, request),
+            destination_buffer_minutes=request.destination_buffer_minutes,
+            safety_buffer_minutes=request.safety_buffer_minutes,
+        )
+        _write_plan(schedule, plan)
+        db.add(schedule)
+        db.flush()
+        _add_revision(schedule, plan, "initial")
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(event)
     return event, plan
 
@@ -187,7 +182,7 @@ def _request_from_schedule(schedule: TransportSchedule) -> TransportEventRequest
     return TransportEventRequest(
         starting_location=LocationInput.model_validate(schedule.origin_json),
         destination_location=LocationInput.model_validate(schedule.destination_json),
-        arrival_time=_as_utc(schedule.requested_arrival_time),
+        arrival_time=schedule.requested_arrival_time,
         transport_mode=schedule.transport_mode,
         provider=schedule.provider,
         target_event_id=schedule.target_event_id,
@@ -196,69 +191,75 @@ def _request_from_schedule(schedule: TransportSchedule) -> TransportEventRequest
     )
 
 
+def get_transport_event(
+    db: Session, user_id: int, event_id: int
+) -> tuple[ScheduledEvent, RoutePlan]:
+    event = db.get(ScheduledEvent, event_id)
+    if event is None or event.user_id != user_id or event.transport_schedule is None:
+        raise LookupError("Transport event not found")
+    return event, _plan_from_schedule(event.transport_schedule)
+
+
 async def refresh_transport_event(
     db: Session,
     user_id: int,
     event_id: int,
+    providers: Providers,
+    *,
     reason: RefreshReason,
     current_location: LocationInput | None,
-    observed_at: datetime | None,
+    now: datetime,
 ) -> tuple[ScheduledEvent, RoutePlan, RoutePlan]:
-    event = db.get(ScheduledEvent, event_id)
-    if event is None or event.user_id != user_id or event.transport_schedule is None:
-        raise LookupError("Transport event not found")
+    event, previous = get_transport_event(db, user_id, event_id)
     schedule = event.transport_schedule
-    previous = _plan_from_schedule(schedule)
     request = _request_from_schedule(schedule)
-    now = observed_at or datetime.now(UTC)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=UTC)
 
-    # Once it is time to leave, arrive-by routing can be impossible. Ask for
-    # the earliest route departing now and report lateness instead.
-    is_late = reason == RefreshReason.RUNNING_LATE or now >= _as_utc(schedule.safe_leave_time)
+    is_late = TripTiming.must_leave_now(reason, now, schedule.safe_leave_time)
     plan = await preview_transport(
         db,
         user_id,
         request,
+        providers,
         departure_time=now if is_late else None,
         origin_override=current_location,
         revision=schedule.current_revision + 1,
     )
     _ensure_no_conflict(db, user_id, plan, excluded_event_id=event.id)
 
-    event.start_time = plan.safe_leave_time
-    event.end_time = plan.estimated_arrival_time
-    _write_plan(schedule, plan)
-    _add_revision(schedule, plan, reason.value)
-    db.commit()
+    try:
+        event.start_time = plan.safe_leave_time
+        event.end_time = plan.estimated_arrival_time
+        _write_plan(schedule, plan)
+        _add_revision(schedule, plan, reason.value)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(event)
     return event, previous, plan
 
 
 def _plan_from_schedule(schedule: TransportSchedule) -> RoutePlan:
     """Rebuild the selected normalized plan from persisted provider-neutral data."""
-    from uuid import uuid5, NAMESPACE_URL
-    from app.schemas.transport_models import RouteStep
-
     return RoutePlan(
-        plan_id=uuid5(NAMESPACE_URL, f"transport:{schedule.id}:revision:{schedule.current_revision}"),
+        plan_id=uuid5(
+            NAMESPACE_URL, f"transport:{schedule.id}:revision:{schedule.current_revision}"
+        ),
         revision=schedule.current_revision,
         provider=schedule.provider,
-        generated_at=_as_utc(schedule.generated_at),
-        valid_until=_as_utc(schedule.valid_until) if schedule.valid_until else None,
-        route_departure_time=_as_utc(schedule.route_departure_time),
-        safe_leave_time=_as_utc(schedule.safe_leave_time),
-        estimated_arrival_time=_as_utc(schedule.estimated_arrival_time),
-        requested_arrival_time=_as_utc(schedule.requested_arrival_time),
+        generated_at=schedule.generated_at,
+        valid_until=schedule.valid_until,
+        route_departure_time=schedule.route_departure_time,
+        safe_leave_time=schedule.safe_leave_time,
+        estimated_arrival_time=schedule.estimated_arrival_time,
+        requested_arrival_time=schedule.requested_arrival_time,
         duration_minutes=schedule.duration_minutes,
         distance_meters=schedule.distance_meters,
         transfer_count=schedule.transfer_count,
         summary=schedule.summary,
         steps=[RouteStep.model_validate(step) for step in schedule.route_steps_json],
         navigation_url=schedule.navigation_url,
-        projected_late_by_minutes=max(
-            0,
-            int((_as_utc(schedule.estimated_arrival_time) - _as_utc(schedule.requested_arrival_time)).total_seconds() // 60),
+        projected_late_by_minutes=TripTiming.late_by_minutes(
+            schedule.estimated_arrival_time, schedule.requested_arrival_time
         ),
     )

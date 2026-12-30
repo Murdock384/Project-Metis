@@ -1,0 +1,21 @@
+description = "Only one of two tasks fits today: the important one wins, even with a later deadline"
+needs = "metis"
+now = 2027-01-04T18:00:00
+
+[[tasks]]
+title = "Tidy photo library"
+minutes = 180
+importance = 1
+deadline = 2027-01-04T21:30:00
+
+[[tasks]]
+title = "Finish presentation"
+minutes = 180
+importance = 5
+deadline = 2027-01-04T22:00:00
+
+[expect]
+fully_scheduled = ["Finish presentation"]
+
+[expect.not_scheduled]
+"Tidy photo library" = "no_room_before_deadline"

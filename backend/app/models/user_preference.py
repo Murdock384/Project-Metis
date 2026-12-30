@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import JSON, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.clock import utcnow
 from app.db.base import Base
 
 
@@ -31,11 +32,19 @@ class UserPreference(Base):
     # The only two settings that can make a day less dense rather than more
     # tightly packed.
     min_break_minutes: Mapped[int] = mapped_column(default=0)
-    max_daily_task_minutes: Mapped[int] = mapped_column(default=8 * 60)
+    max_daily_task_minutes: Mapped[int] = mapped_column(default=5 * 60)
     timezone: Mapped[str] = mapped_column(String(64), default="Europe/Warsaw")
 
     preferred_categories: Mapped[list[str]] = mapped_column(JSON, default=list)
     disliked_categories: Mapped[list[str]] = mapped_column(JSON, default=list)
 
-    created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
-    updated_at: Mapped[datetime] = mapped_column(default=datetime.utcnow, onupdate=datetime.utcnow)
+    # Where trips start unless stated otherwise.
+    home_location: Mapped[dict | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
+    # "recommend" highlights one option; "choose" lists them without a favourite.
+    # Both need approval.
+    decision_mode: Mapped[str] = mapped_column(String(20), default="recommend")
+
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)

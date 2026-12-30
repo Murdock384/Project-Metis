@@ -1,7 +1,10 @@
 from datetime import datetime
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator
+
+from app.schemas.location import LocationInput
 
 
 class UserPreferenceUpdate(BaseModel):
@@ -19,6 +22,9 @@ class UserPreferenceUpdate(BaseModel):
 
     preferred_categories: list[str] | None = None
     disliked_categories: list[str] | None = None
+
+    home_location: LocationInput | None = None
+    decision_mode: Literal["recommend", "choose"] | None = None
 
     @field_validator("timezone")
     @classmethod
@@ -50,6 +56,9 @@ class UserPreferenceRead(BaseModel):
 
     preferred_categories: list[str]
     disliked_categories: list[str]
+
+    home_location: LocationInput | None
+    decision_mode: str
 
     created_at: datetime
     updated_at: datetime

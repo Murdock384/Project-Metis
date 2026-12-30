@@ -1,0 +1,10 @@
+description = "A ten-hour task that may not be split is reported, with the reason"
+needs = "baseline"
+now = 2027-01-04T08:00:00
+
+[[tasks]]
+title = "Write report"
+minutes = 600
+
+[expect.not_scheduled]
+"Write report" = "needs_splitting"

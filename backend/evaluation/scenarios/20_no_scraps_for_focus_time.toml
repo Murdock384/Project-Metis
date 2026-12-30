@@ -1,0 +1,21 @@
+description = "A free quarter of an hour in the focus hours isn't worth breaking a task apart for"
+needs = "metis"
+now = 2027-01-04T08:00:00
+calendar = [
+  { title = "Breakfast meeting", start = 2027-01-04T08:00:00, end = 2027-01-04T09:00:00 },
+  { title = "Lecture", start = 2027-01-04T09:15:00, end = 2027-01-04T11:45:00 },
+]
+
+[[tasks]]
+title = "Prove theorem"
+minutes = 120
+difficulty = 5
+splittable = true
+min_session_minutes = 45
+deadline = 2027-01-04T22:00:00
+
+[expect.session_count]
+"Prove theorem" = 1
+
+[expect.starts_at]
+"Prove theorem" = 2027-01-04T11:45:00

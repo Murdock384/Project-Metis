@@ -1,20 +1,24 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, Field, model_validator
+
+from app.schemas.location import LocationInput
 
 
 class EventCreate(BaseModel):
-    """Manual quick-add. Either reference an existing task via `task_id`,
-    or provide inline task fields to create a brand-new ad-hoc task."""
+    """Add something to the calendar by hand.
+
+    With `task_id` this is a session of work on that task. With `title` it is
+    a commitment, such as a lecture or an appointment, and no task is created.
+    """
 
     task_id: int | None = None
     title: str | None = Field(default=None, max_length=200)
-    difficulty: int = Field(default=3, ge=1, le=5)
-    urgency: int = Field(default=3, ge=1, le=5)
     category: str | None = Field(default=None, max_length=60)
+    location: LocationInput | None = None
 
-    start_time: datetime
-    end_time: datetime
+    start_time: AwareDatetime
+    end_time: AwareDatetime
 
     @model_validator(mode="after")
     def check_task_reference(self):
@@ -26,8 +30,9 @@ class EventCreate(BaseModel):
 
 
 class EventUpdate(BaseModel):
-    start_time: datetime | None = None
-    end_time: datetime | None = None
+    start_time: AwareDatetime | None = None
+    end_time: AwareDatetime | None = None
+    pinned: bool | None = None
 
     @model_validator(mode="after")
     def check_range(self):
@@ -43,12 +48,15 @@ class EventRead(BaseModel):
     title: str
     event_type: str
     category: str | None
+    location: LocationInput | None = None
     start_time: datetime
     end_time: datetime
     source: str
+    pinned: bool
+    status: str
+    completed_minutes: int
+    outcome_source: str | None
     calendar_event_id: str | None
-
-    model_config = {"from_attributes": True}
 
 
 class ScheduleRunResult(BaseModel):
