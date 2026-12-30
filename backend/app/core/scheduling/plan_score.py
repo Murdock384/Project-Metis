@@ -6,7 +6,7 @@ the weights and limits in this file.
 
 from collections import defaultdict
 from dataclasses import dataclass, fields
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
@@ -16,6 +16,10 @@ from app.core.scheduling.types import Plan, PlannedSession, PlanPreferences, Pla
 
 COMFORTABLE_MINUTES = 4 * 60
 LATE_EVENING_HOUR = 20
+# How much an exam matters to other work, by days still to go.
+EXAM_PRESSURE = {0: 4, 1: 2, 2: 1}
+# Revision is due within this time before its exam.
+REVISION_DUE = timedelta(hours=24)
 AVERAGE_DIFFICULTY = 3
 
 
@@ -32,6 +36,8 @@ class ComfortWeights(BaseModel):
     # Per extra session, and again if it is shorter than the task's minimum.
     scrap: NonNegativeInt = 300
     crowding: NonNegativeInt = 5
+    # Per minute of other demanding work, times how close the exam is.
+    exams: NonNegativeInt = 8
     # Per minute and day waited, twice that with a deadline.
     timing: NonNegativeInt = 1
 
@@ -48,6 +54,7 @@ class ComfortPoints:
     evening: int = 0
     scraps: int = 0
     crowding: int = 0
+    exams: int = 0
     timing: int = 0
 
     @property
@@ -66,6 +73,7 @@ class PlanScore:
     extra_sessions: int
     short_sessions: int
     crowded_minutes: int
+    near_exam_minutes: int
 
     @property
     def percent(self) -> float:
@@ -102,6 +110,24 @@ class ComfortRules:
         return task.min_session_minutes
 
     @staticmethod
+    def exam_pressure(request: PlanRequest, task: PlanTask, start: datetime) -> int:
+        """How much an upcoming exam argues against doing this task now. Easy
+        work and the exam's own revision are fine."""
+        if task.difficulty < AVERAGE_DIFFICULTY:
+            return 0
+        tz = request.preferences.tz
+        day = start.astimezone(tz).date()
+        pressure = 0
+        for exam in request.fixed:
+            if not exam.is_exam or start >= exam.start:
+                continue
+            if task.deadline and exam.start - REVISION_DUE <= task.deadline <= exam.start:
+                continue
+            days_to_go = (exam.start.astimezone(tz).date() - day).days
+            pressure = max(pressure, EXAM_PRESSURE.get(days_to_go, 0))
+        return pressure
+
+    @staticmethod
     def timing_per_minute(task: PlanTask, day_index: int, weights: ComfortWeights) -> int:
         return day_index * (2 if task.deadline else 1) * weights.timing
 
@@ -118,6 +144,7 @@ class PlanScorer:
         evening = (ComfortRules.evening_start(prefs), 24 * 60)
 
         focus = late = timing = unfocused = evening_minutes = short = 0
+        exams = near_exam = 0
         per_day: dict[date, int] = defaultdict(int)
         per_task: dict[int, int] = defaultdict(int)
         for session in plan.sessions:
@@ -126,6 +153,10 @@ class PlanScorer:
             per_day[day.day] += session.minutes
             per_task[task.id] += 1
             short += session.minutes < ComfortRules.short_limit(task)
+
+            pressure = ComfortRules.exam_pressure(request, task, session.start)
+            exams += pressure * session.minutes
+            near_exam += session.minutes if pressure else 0
 
             hardness = ComfortRules.hardness(task)
             if hardness:
@@ -150,6 +181,7 @@ class PlanScorer:
             evening=weights.evening * late,
             scraps=weights.scrap * (extra + short),
             crowding=weights.crowding * crowded,
+            exams=weights.exams * exams,
             timing=timing,
         )
         return PlanScore(
@@ -161,6 +193,7 @@ class PlanScorer:
             extra_sessions=extra,
             short_sessions=short,
             crowded_minutes=crowded,
+            near_exam_minutes=near_exam,
         )
 
     @staticmethod
@@ -188,6 +221,8 @@ class PlanScorer:
             per_minute += ComfortRules.timing_per_minute(task, last_day, weights)
             if task.id in due:
                 per_minute += weights.slack * task.importance
+            if task.difficulty >= AVERAGE_DIFFICULTY and any(b.is_exam for b in request.fixed):
+                per_minute += weights.exams * max(EXAM_PRESSURE.values())
             most += minutes * per_minute
             most += weights.scrap * (sessions - 1 + short)
             most += weights.timing * task.importance * slots * sessions

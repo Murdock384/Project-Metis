@@ -31,7 +31,7 @@ uv run uvicorn app.main:app --reload
 
 The API serves at `http://127.0.0.1:8000` and you can view the swagger at `http://127.0.0.1:8000/docs`.
 
-Configuration is read from `backend/.env` (see `Settings` in [backend/app/core/config.py](backend/app/core/config.py)). By default it uses a local SQLite database (`metis.db`).
+Configuration is read from `backend/.env` (see `Settings` in [backend/app/core/config.py](backend/app/core/config.py)). By default it uses a local SQLite database (`metis.db`), which is created on first start and is not in git.
 
 To add or remove a dependency:
 

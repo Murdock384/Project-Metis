@@ -57,6 +57,7 @@ def _load(path: Path) -> Scenario:
             start=local(block.start),
             end=local(block.end),
             counts_toward_limit=block.counts_toward_limit,
+            is_exam=block.is_exam,
         )
         for block in data.calendar
     )
@@ -139,6 +140,9 @@ def unmet_expectations(
     for title, latest in expect.ends_by.items():
         if not sessions[title] or max(end for _, end in sessions[title]) > latest:
             failures.append(f"'{title}' should be finished by {latest}")
+    for title, (earliest, latest) in expect.never_between.items():
+        if any(start < latest and end > earliest for start, end in sessions[title]):
+            failures.append(f"'{title}' should not be between {earliest} and {latest}")
     for day, most in expect.max_minutes_on.items():
         if per_day[day] > most:
             failures.append(f"{day} has {per_day[day]} min of work, more than {most}")

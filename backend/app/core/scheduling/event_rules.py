@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+EXAM_CATEGORY = "exam"
+
 
 @dataclass(frozen=True)
 class ManualEntry:
@@ -20,7 +22,11 @@ class EditOutcome:
 
 
 class EventRules:
-    """Decides how the user's own calendar actions are recorded."""
+    """Decides how the user's own calendar actions are recorded and read."""
+
+    @staticmethod
+    def is_exam(category: str | None) -> bool:
+        return category is not None and category.strip().lower() == EXAM_CATEGORY
 
     @staticmethod
     def manual_entry(has_task: bool) -> ManualEntry:

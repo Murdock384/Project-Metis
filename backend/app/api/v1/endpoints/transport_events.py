@@ -1,12 +1,9 @@
 """Transport preview, persistence, and dynamic refresh endpoints."""
 
-from collections.abc import Callable
-
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from fastapi.exceptions import RequestValidationError
-from fastapi.routing import APIRoute
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.errors import translated_route
 from app.clock import utcnow
 from app.core.config import settings
 from app.db.base import get_db
@@ -52,25 +49,10 @@ def _translate_error(error: Exception) -> HTTPException:
     return HTTPException(status_code=500, detail="Could not plan transport")
 
 
-class _TranslatedErrorRoute(APIRoute):
-    """Applies the translator above to every handler on this router."""
-
-    def get_route_handler(self) -> Callable:
-        handle = super().get_route_handler()
-
-        async def translated(request: Request) -> Response:
-            try:
-                return await handle(request)
-            except (HTTPException, RequestValidationError):
-                raise
-            except Exception as error:
-                raise _translate_error(error) from error
-
-        return translated
-
-
 router = APIRouter(
-    prefix="/transport-events", tags=["transport-events"], route_class=_TranslatedErrorRoute
+    prefix="/transport-events",
+    tags=["transport-events"],
+    route_class=translated_route(_translate_error),
 )
 
 

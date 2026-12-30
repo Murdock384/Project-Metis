@@ -16,6 +16,7 @@ from app.core.scheduling.types import (
     FixedBlock,
     Plan,
     PlannedSession,
+    PlanOption,
     PlanPreferences,
     PlanRequest,
     PlanTask,
@@ -49,6 +50,19 @@ class PlanValidator:
         for task in request.tasks:
             problems += PlanValidator._check_task_total(task, plan)
         return problems
+
+    @staticmethod
+    def validate_options(
+        request: PlanRequest, options: tuple[PlanOption, ...]
+    ) -> list[Violation]:
+        """Checks each option against the limit it was allowed."""
+        return [
+            violation
+            for option in options
+            for violation in PlanValidator.validate(
+                request.model_copy(update={"longer_days": option.longer_days}), option.plan
+            )
+        ]
 
     @staticmethod
     def _check_session_time(

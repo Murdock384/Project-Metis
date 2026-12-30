@@ -12,6 +12,7 @@ from app.core.scheduling.baseline import BaselineScheduler
 from app.core.scheduling.candidates import Candidate, SessionCandidates
 from app.core.scheduling.day_quality import DayQuality
 from app.core.scheduling.deadlines import Deadlines
+from app.core.scheduling.polisher import PlanPolisher
 from app.core.scheduling.timeline import Timeline
 from app.core.scheduling.types import (
     Plan,
@@ -24,8 +25,9 @@ from app.core.scheduling.types import (
 from app.core.scheduling.unscheduled import UnscheduledExplainer
 
 SECONDS_PER_LEVEL = 1.5
-# The comfort score weighs many things at once, so it is the hardest to solve.
-COMFORT_TIME_FACTOR = 2
+# With few tasks, re-placing some of them is the whole problem again, so search
+# longer instead of polishing.
+FEW_TASKS = 5
 # Problems this small gain nothing from more.
 THREADS = 8
 # Room to spread work beyond where the simple plan ends.
@@ -65,7 +67,9 @@ class MetisScheduler:
         if not deadlines_only:
             if request.longer_days:
                 levels.append(MetisScheduler._extra_work(model, request, candidates))
+            levels.append(DayQuality.short_sessions(candidates))
 
+        few_tasks = len(request.tasks) <= FEW_TASKS
         solver = cp_model.CpSolver()
         sessions: list[PlannedSession] | None = None
 
@@ -81,7 +85,7 @@ class MetisScheduler:
             solver.parameters.num_workers = threads
             if solver.Solve(model) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 return None
-            sessions = MetisScheduler._sessions(solver, candidates)
+            sessions = SessionCandidates.sessions(solver, candidates)
             MetisScheduler._hint_from_solution(model, solver)
             return int(solver.ObjectiveValue())
 
@@ -99,16 +103,19 @@ class MetisScheduler:
             model.Add(cost <= best)
         else:
             if not deadlines_only:
-                minimise(comfort, seconds_per_level * COMFORT_TIME_FACTOR)
+                minimise(comfort, seconds_per_level * (2 if few_tasks else 1))
 
         if sessions is None:
             return baseline
         plan = MetisScheduler._to_plan(request, sessions)
         # A search cut short must never cost a deadline the simple plan keeps.
         # On a tie, `min` keeps the first.
-        return min(
+        plan = min(
             (plan, baseline), key=lambda p: MetisScheduler._shortfall(due, other, p, strategy)
         )
+        if deadlines_only or few_tasks:
+            return plan
+        return PlanPolisher.polish(request, plan, day_count)
 
     @staticmethod
     def _day_count(request: PlanRequest, baseline: Plan) -> int:
@@ -196,19 +203,6 @@ class MetisScheduler:
         for index in range(len(model.Proto().variables)):
             variable = model.GetIntVarFromProtoIndex(index)
             model.AddHint(variable, solver.Value(variable))
-
-    @staticmethod
-    def _sessions(
-        solver: cp_model.CpSolver, candidates: list[Candidate]
-    ) -> list[PlannedSession]:
-        sessions = []
-        for candidate in candidates:
-            if solver.Value(candidate.used):
-                offset = timedelta(minutes=solver.Value(candidate.start))
-                start = candidate.window.day.start + offset
-                end = start + timedelta(minutes=solver.Value(candidate.length))
-                sessions.append(PlannedSession(candidate.task.id, start, end))
-        return sorted(sessions, key=lambda s: s.start)
 
     @staticmethod
     def _to_plan(request: PlanRequest, sessions: list[PlannedSession]) -> Plan:

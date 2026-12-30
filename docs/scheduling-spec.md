@@ -30,9 +30,10 @@ In this order. A lower item never costs a higher one.
 1. Least work missing its deadline, counting important tasks more
 2. Least other work left out
 3. Fewest and smallest changes to the existing plan (when replanning)
-4. Best comfort score, explained below
+4. Fewest sessions shorter than the task's own minimum
+5. Best comfort score, explained below
 
-The first three are strict: a lower one never costs a higher one. Comfort is a balance instead, because no single preference is worth a silly plan.
+The first four are strict: a lower one never costs a higher one. Comfort is a balance instead, because no single preference is worth a silly plan.
 
 Disliked categories can affect when a task happens, never whether it happens.
 
@@ -40,12 +41,12 @@ Disliked categories can affect when a task happens, never whether it happens.
 
 Metis first plans within the user's own daily limit. If all deadline work fits and is finished before the day it is due, that is the only plan. Otherwise it shows these options, in this order, and recommends none of them:
 
-1. **Work longer days** (`longer_days`). The smallest increase, in one-hour steps, that gives the best result for deadlines.
+1. **Work longer days** (`longer_days`). The smallest increase, in one-hour steps, that fits as much deadline work as possible and, if it can, finishes it before the due date.
 2. **Keep my hours, protect the most important** (`protect_important`). The most important deadline work is planned first, then the next most important, and so on.
 3. **Keep my hours, fit the most** (`fit_most`). Minutes times importance, so a long, less important task can win over part of a crucial one.
 
 - If 2 and 3 leave out the same work, they are shown once, as `normal_hours`.
-- Longer days are offered only if they get more deadline work done or finish it earlier. They use as little extra time as possible and stop at the last tight deadline.
+- Longer days are offered only if they fit more deadline work or finish all of it before the due date. They use as little extra time as possible and stop at the last tight deadline.
 - With longer days, there are at most 8 hours of task work, and at most 10 hours including commitments within working hours. The start and end of the working day never move.
 - Longer days are only ever a suggestion. The saved limit doesn't change.
 
@@ -64,9 +65,12 @@ A plan loses points for each part below. The score is a percentage: 100% means n
 | Focus hours | Hard work outside focus hours | 6 per minute for difficulty 4, 12 for difficulty 5 |
 | Slack | Work left to the day it is due, unless that is today | 4 per minute, times importance |
 | Late evenings | Hard work after 20:00, or after the focus hours if those end later | 4 per minute for difficulty 4, 8 for difficulty 5 |
-| Scraps | Splitting a task more, and sessions under its minimum length | 300 per extra session, 300 more if too short |
+| Scraps | Splitting a task more | 300 per extra session, 300 more if one can't avoid being too short |
 | Crowded days | Work that takes a day beyond 4 hours, commitments included | 5 per minute |
+| Exams | Other work of medium or high difficulty close to an exam | 8 per minute two days before, 16 the day before, 32 on the day itself until it starts |
 | Timing | Doing things later | 1 per minute for each day waited (2 with a deadline), plus a little for later in the day |
+
+**Exams.** The closer an exam gets, the more the time belongs to its revision, and nothing else demanding goes right before it. Revision for a later exam can start early, but steps aside until the first exam is over. Metis recognises an exam by the calendar category `exam`, and its revision by a deadline within the 24 hours before it starts. This is a strong preference, so it never costs a deadline.
 
 The weights are our choice, not taken from research. They are in `backend/app/core/scheduling/plan_score.py`. Metis aims for this score, so a higher score than the baseline is not proof of a better plan. The blind comparison tests that.
 
@@ -76,7 +80,7 @@ Not used yet: ranking rule 3 (fewest changes), which arrives with replanning, an
 
 ## Scenarios
 
-Scenarios 1–21 are files in `backend/evaluation/scenarios/`.
+Scenarios 1–22 are files in `backend/evaluation/scenarios/`.
 
 | # | Situation | Must happen | Status |
 |---|---|---|---|
@@ -101,10 +105,12 @@ Scenarios 1–21 are files in `backend/evaluation/scenarios/`.
 | 19 | A hard task and an easier, more important one | The hard one gets the focus hours | Passing |
 | 20 | A 15-minute gap in the focus hours | The task stays in one piece | Passing |
 | 21 | Focus hours from 19:00 to 22:00 | Hard work goes there, late or not | Passing |
-| 22 | Urgent task added to a full day | Moves only what it must; pinned items stay | Day 3 |
-| 23 | 30 of 90 minutes done, then stopped | Exactly 60 minutes are rescheduled | Day 3 |
-| 24 | Missed session, nothing free later today | "Later today" is not offered | Day 3 |
-| 25 | Gym session moves | Its trip moves too, in the same proposal | Day 4 |
+| 22 | Exam tomorrow at noon, and another hard task | The other task waits until after the exam | Passing |
+| 23 | Urgent task added to a full day | Moves only what it must; pinned items stay | Day 3 |
+| 24 | 30 of 90 minutes done, then stopped | Exactly 60 minutes are rescheduled | Day 3 |
+| 25 | Missed session, nothing free later today | "Later today" is not offered | Day 3 |
+| 26 | Gym session moves | Its trip moves too, in the same proposal | Day 4 |
+| 27 | A dentist appointment is added on top of a planned task | The appointment stays; moving the task is proposed | Day 3 |
 
 ## Sample weeks
 
@@ -121,6 +127,20 @@ Realistic weeks where the rules compete. The expectations were written before th
 
 Two inputs changed with the rules. Week 2's limit went from 6 to 5.5 hours, because everything fits exactly once exams stop counting toward the limit. Week 5 keeps a 6-hour limit instead of the new 5-hour default.
 
+## Previewing and approving a plan
+
+| Request | What it does |
+|---|---|
+| `POST /plans/preview` | Suggests a plan for all pending tasks. The calendar doesn't change, and an unanswered older suggestion expires |
+| `GET /proposals/{id}` | Shows a suggestion again |
+| `POST /proposals/{id}/approve` with `{"option_id": "..."}` | Puts that option on the calendar |
+| `POST /proposals/{id}/reject` | Turns it down |
+
+- Every option is checked against the hard rules before it is saved or shown. The check is separate from the scheduler. If a rule is broken, nothing is suggested, the problem is logged, and the request fails with 500.
+- A suggestion can be answered once. It is refused with 409 if the tasks, calendar or preferences have changed since, or if its first session should already have started. Ask for a new preview then.
+- Deadlines are `on_track`, `tight` (needs the day it is due) or `wont_fit`, with the missing or spare minutes.
+- `recommended` is true only when there is one option.
+
 ## Proposal format for the app
 
 Each option lists only what changes. Anything not listed stays where it is. All times are UTC.
@@ -128,19 +148,22 @@ Each option lists only what changes. Anything not listed stays where it is. All 
 ```json
 {
   "id": 12, "status": "pending", "trigger": "missed_session",
+  "created_at": "2027-01-05T10:40:00Z", "approved_option_id": null,
   "options": [{
-    "id": "later_today", "recommended": true,
+    "id": "normal_hours", "recommended": true, "comfort_percent": 82,
     "changes": [
-      {"type": "moved", "event_id": 41, "title": "Thesis writing",
+      {"type": "moved", "event_id": 41, "task_id": 7, "title": "Thesis writing",
        "before": {"start": "2027-01-05T09:00:00Z", "end": "2027-01-05T10:30:00Z"},
        "after":  {"start": "2027-01-05T15:00:00Z", "end": "2027-01-05T16:30:00Z"}},
-      {"type": "added", "event_id": null, "title": "Submit form", "before": null,
+      {"type": "added", "event_id": null, "task_id": 9, "title": "Submit form", "before": null,
        "after":  {"start": "2027-01-05T13:00:00Z", "end": "2027-01-05T13:30:00Z"}}
     ],
-    "deadlines": [{"task_id": 7, "status": "tight", "spare_minutes": 45}],
-    "unscheduled": []
+    "deadlines": [{"task_id": 7, "title": "Thesis writing", "status": "tight",
+                   "deadline": "2027-01-05T17:15:00Z", "missing_minutes": 0, "spare_minutes": 45}],
+    "unscheduled": [],
+    "longer_days": null
   }]
 }
 ```
 
-Change types: `added`, `moved`, `resized`, `removed`.
+Change types: `added`, `moved`, `resized`, `removed`. Previews only use `added` until rescheduling arrives on Day 3. `longer_days`, when set, looks like `{"extra_minutes_per_day": 60, "until": "2027-01-07"}`.

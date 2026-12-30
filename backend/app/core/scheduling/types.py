@@ -97,6 +97,7 @@ class FixedBlock(BaseModel):
     end: AwareDatetime
     # True for task sessions already on the calendar.
     counts_toward_limit: bool = False
+    is_exam: bool = False
 
     @model_validator(mode="after")
     def check_order(self) -> Self:

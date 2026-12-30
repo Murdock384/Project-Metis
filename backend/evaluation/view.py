@@ -165,15 +165,24 @@ def calendar(request: PlanRequest, plan: Plan) -> str:
     )
 
 
-def page(name: str, description: str, request: PlanRequest, plans: list[tuple[str, Plan]]) -> str:
+def page(
+    name: str,
+    description: str,
+    request: PlanRequest,
+    plans: list[tuple[str, Plan]],
+    show_score: bool = True,
+) -> str:
     tabs, bodies = [], []
     for number, (label, plan) in enumerate(plans):
         score = PlanScorer.score(request, plan)
         tabs.append(f'<button data-show="{number}">{escape(label)}</button>')
-        bodies.append(
-            f'<section data-plan="{number}"><p>Comfort {score.percent:.0f}% · hard work outside '
+        summary = (
+            f"<p>Comfort {score.percent:.0f}% · hard work outside "
             f"focus hours: {length(score.unfocused_minutes) or 'none'} · hard work late in the "
-            f"evening: {length(score.evening_minutes) or 'none'}</p>{calendar(request, plan)}"
+            f"evening: {length(score.evening_minutes) or 'none'}</p>"
+        )
+        bodies.append(
+            f'<section data-plan="{number}">{summary * show_score}{calendar(request, plan)}'
             f"<h2>Tasks</h2>{task_table(request, plan)}</section>"
         )
     return (

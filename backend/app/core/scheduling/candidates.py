@@ -6,7 +6,12 @@ from datetime import datetime, timedelta
 from ortools.sat.python import cp_model
 
 from app.core.scheduling.timeline import Timeline, WorkDay
-from app.core.scheduling.types import SAME_TASK_GAP_MINUTES, PlanRequest, PlanTask
+from app.core.scheduling.types import (
+    SAME_TASK_GAP_MINUTES,
+    PlannedSession,
+    PlanRequest,
+    PlanTask,
+)
 
 
 @dataclass(frozen=True)
@@ -53,6 +58,20 @@ class SessionCandidates:
         SessionCandidates._no_overlap(model, request, candidates)
         SessionCandidates._daily_limit(model, request, days, candidates)
         return candidates
+
+    @staticmethod
+    def sessions(
+        solver: cp_model.CpSolver, candidates: list[Candidate]
+    ) -> list[PlannedSession]:
+        """The sessions the solver chose."""
+        sessions = []
+        for candidate in candidates:
+            if solver.Value(candidate.used):
+                offset = timedelta(minutes=solver.Value(candidate.start))
+                start = candidate.window.day.start + offset
+                end = start + timedelta(minutes=solver.Value(candidate.length))
+                sessions.append(PlannedSession(candidate.task.id, start, end))
+        return sorted(sessions, key=lambda s: s.start)
 
     @staticmethod
     def _windows(request: PlanRequest, task: PlanTask, days: list[WorkDay]) -> list[Window]:

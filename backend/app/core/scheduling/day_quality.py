@@ -5,6 +5,8 @@ the user a deadline. Meanings and weights are in `plan_score`, which measures
 finished plans the same way.
 """
 
+from datetime import timedelta
+
 from ortools.sat.python import cp_model
 
 from app.core.scheduling.candidates import Candidate
@@ -24,6 +26,12 @@ class DayQuality:
         terms = [WEIGHTS.slack * DayQuality.due_day_work(request, candidates)]
         for number, candidate in enumerate(candidates):
             terms.append(DayQuality._lateness(model, candidate, number))
+            # An exam blocks its own time, so a free stretch is wholly before
+            # or after it.
+            window = candidate.window
+            opening = window.day.start + timedelta(minutes=window.start)
+            pressure = ComfortRules.exam_pressure(request, candidate.task, opening)
+            terms.append(WEIGHTS.exams * pressure * candidate.length)
             hardness = ComfortRules.hardness(candidate.task)
             if hardness:
                 focus = DayQuality._focus_minutes(model, request, candidate, number)
@@ -44,6 +52,10 @@ class DayQuality:
             for c in candidates
             if Deadlines.is_avoidably_late(request, c.task, c.window.day.day)
         )
+
+    @staticmethod
+    def short_sessions(candidates: list[Candidate]) -> cp_model.LinearExprT:
+        return sum(c.is_short for c in candidates if ComfortRules.short_limit(c.task))
 
     @staticmethod
     def _lateness(

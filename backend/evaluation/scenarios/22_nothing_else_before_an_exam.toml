@@ -1,0 +1,16 @@
+description = "Exam tomorrow at noon: other hard work waits, even though the focus hours before it are free"
+needs = "metis"
+now = 2027-01-04T14:00:00
+calendar = [
+  { title = "Chemistry exam", start = 2027-01-05T12:00:00, end = 2027-01-05T14:00:00, is_exam = true },
+]
+tasks = [
+  { title = "Revise chemistry", minutes = 120, importance = 5, difficulty = 5, splittable = true, deadline = 2027-01-05T11:00:00 },
+  { title = "Statistics assignment", minutes = 120, importance = 4, difficulty = 5, deadline = 2027-01-07T20:00:00 },
+]
+
+[expect]
+fully_scheduled = ["Revise chemistry", "Statistics assignment"]
+
+[expect.never_between]
+"Statistics assignment" = [2027-01-04T14:00:00, 2027-01-05T14:00:00]

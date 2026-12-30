@@ -89,18 +89,18 @@ class PlanOptions:
             return allowed, plan
 
         def outcome(extra: int) -> tuple[int, ...]:
-            return Deadlines.outcome(*attempt(extra, deadlines_only=True))
+            return Deadlines.gain(*attempt(extra, deadlines_only=True))
 
         # The attempts are independent, so they run side by side.
         with ThreadPoolExecutor(max_workers=SIDE_BY_SIDE) as pool:
             outcomes = list(pool.map(outcome, steps))
         best = min(outcomes)
-        if best >= Deadlines.outcome(request, normal):
+        if best >= Deadlines.gain(request, normal):
             return None
         extra = steps[outcomes.index(best)]
         allowed, plan = attempt(extra, deadlines_only=False)
         last_day = PlanOptions._last_longer_day(allowed, plan)
-        if last_day is None or Deadlines.outcome(allowed, plan) >= Deadlines.outcome(
+        if last_day is None or Deadlines.gain(allowed, plan) >= Deadlines.gain(
             request, normal
         ):
             return None

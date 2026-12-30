@@ -1,14 +1,17 @@
 """Loads what the scheduler needs, runs it and saves the result."""
 
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.scheduling.event_rules import EventRules
 from app.core.scheduling.progress import TaskProgress
 from app.core.scheduling.solver import MetisScheduler
 from app.core.scheduling.types import (
     FixedBlock,
+    PlannedSession,
     PlanPreferences,
     PlanRequest,
     PlanStrategy,
@@ -52,21 +55,19 @@ def _plan_task(task: Task) -> PlanTask:
     )
 
 
-def schedule_pending_tasks(
+def load_plan_request(
     db: Session, user_id: int, preference: UserPreference, now: datetime
-) -> tuple[list[ScheduledEvent], int, int]:
-    """Adds sessions for pending tasks around what is already on the calendar.
-
-    Returns the new events and how many tasks fitted fully and did not.
-    """
+) -> PlanRequest:
+    """The user's pending tasks and everything already on the calendar."""
     tasks = db.scalars(
-        select(Task).where(Task.user_id == user_id, Task.status == "pending")
-    ).all()
-    if not tasks:
-        return [], 0, 0
-
-    existing = db.scalars(select(ScheduledEvent).where(ScheduledEvent.user_id == user_id))
-    request = PlanRequest(
+        select(Task).where(Task.user_id == user_id, Task.status == "pending").order_by(Task.id)
+    )
+    existing = db.scalars(
+        select(ScheduledEvent)
+        .where(ScheduledEvent.user_id == user_id)
+        .order_by(ScheduledEvent.id)
+    )
+    return PlanRequest(
         now=now,
         tasks=tuple(_plan_task(task) for task in tasks),
         fixed=tuple(
@@ -75,33 +76,61 @@ def schedule_pending_tasks(
                 start=e.start_time,
                 end=e.end_time,
                 counts_toward_limit=e.event_type == "task",
+                is_exam=EventRules.is_exam(e.category),
             )
             for e in existing
         ),
         preferences=_preferences(preference),
     )
-    # This saves straight away and can't ask, so it keeps to the user's limit.
-    plan = MetisScheduler.plan(request, PlanStrategy.PROTECT_IMPORTANT)
 
-    tasks_by_id = {task.id: task for task in tasks}
-    events = [
-        ScheduledEvent(
-            task=tasks_by_id[session.task_id],
-            user_id=user_id,
-            title=tasks_by_id[session.task_id].title,
-            event_type="task",
-            start_time=session.start,
-            end_time=session.end,
-            location=tasks_by_id[session.task_id].location,
-            source="scheduler",
+
+def save_sessions(
+    db: Session, user_id: int, sessions: Iterable[PlannedSession], left_out: set[int]
+) -> list[ScheduledEvent]:
+    """Adds the sessions to the calendar. The caller commits.
+
+    Tasks in `left_out` still have work without a place, so they stay pending
+    and are picked up again next time.
+    """
+    events = []
+    for session in sessions:
+        task = db.get(Task, session.task_id)
+        events.append(
+            ScheduledEvent(
+                task=task,
+                user_id=user_id,
+                title=task.title,
+                event_type="task",
+                start_time=session.start,
+                end_time=session.end,
+                location=task.location,
+                source="scheduler",
+            )
         )
-        for session in plan.sessions
-    ]
-    left_out = {entry.task_id for entry in plan.unscheduled}
-    for task in tasks:
-        # A task with work still unplaced is picked up again next time.
         if task.id not in left_out:
             task.status = "scheduled"
     db.add_all(events)
+    return events
+
+
+def schedule_pending_tasks(
+    db: Session, user_id: int, preference: UserPreference, now: datetime
+) -> tuple[list[ScheduledEvent], int, int]:
+    """Plans pending tasks and saves the result without asking.
+
+    Returns the new events and how many tasks fitted fully and did not.
+    """
+    request = load_plan_request(db, user_id, preference, now)
+    if not request.tasks:
+        return [], 0, 0
+
+    # This can't ask, so it keeps to the user's limit.
+    plan = MetisScheduler.plan(request, PlanStrategy.PROTECT_IMPORTANT)
+    left_out = {entry.task_id for entry in plan.unscheduled}
+    events = save_sessions(db, user_id, plan.sessions, left_out)
+    # Tasks whose work is already covered get no session, but are planned too.
+    for task in request.tasks:
+        if task.id not in left_out:
+            db.get(Task, task.id).status = "scheduled"
     db.commit()
-    return events, len(tasks) - len(left_out), len(left_out)
+    return events, len(request.tasks) - len(left_out), len(left_out)

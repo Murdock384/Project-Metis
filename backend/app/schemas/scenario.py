@@ -51,6 +51,7 @@ class ScenarioBlock(BaseModel):
     end: NaiveDatetime
     # For task sessions already on the calendar.
     counts_toward_limit: bool = False
+    is_exam: bool = False
 
 
 class ScenarioLongerDays(BaseModel):
@@ -74,6 +75,8 @@ class ScenarioExpectations(BaseModel):
     max_minutes_per_day: int | None = None
     max_minutes_on: dict[date, int] = {}
     ends_by: dict[str, datetime] = {}
+    # No work on the task between these moments.
+    never_between: dict[str, tuple[datetime, datetime]] = {}
     longer_days: ScenarioLongerDays | None = None
 
 

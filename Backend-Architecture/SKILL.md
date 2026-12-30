@@ -59,7 +59,7 @@ class RouteScorer:
 
 - Keep endpoint handlers thin. Each handler should read as: parse, call, respond.
 - Add dependencies with `uv add <package>` (or `uv add --dev`) from `backend/`, and commit `pyproject.toml` together with `uv.lock`.
-- `backend/metis.db` is a tracked SQLite file and is often modified locally. Don't commit it as part of a code change, and don't edit it by hand.
+- `backend/metis.db` is each developer's own local SQLite file. Git ignores it: never commit it, and don't edit it by hand. The backend creates it on startup.
 - Comments explain *why* (constraints, surprising behaviour, timezone quirks), not what the code does.
 - Write tests for core logic against plain inputs. They need no database and no network. Put them under `backend/tests/`.
 - Don't add features, configuration, or abstractions beyond what the task asks for.

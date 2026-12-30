@@ -51,6 +51,14 @@ class Deadlines:
         return (*Deadlines.missing_by_importance(request, plan), weighted)
 
     @staticmethod
+    def gain(request: PlanRequest, plan: Plan) -> tuple[int, ...]:
+        """What is worth working longer for; lower is better. Fitting more work
+        counts, and so does being done before the due date, but not merely
+        leaving less for that day."""
+        *missing, late = Deadlines.outcome(request, plan)
+        return (*missing, int(late > 0))
+
+    @staticmethod
     def last_tight_date(request: PlanRequest, plan: Plan) -> date | None:
         """The due date of the last task that doesn't fit or needs its due date."""
         missing = {entry.task_id for entry in plan.unscheduled}

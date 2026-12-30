@@ -24,9 +24,8 @@ from app.core.scheduling.types import (
     PlanRequest,
     PlanTask,
 )
-from app.core.scheduling.validator import PlanValidator, Violation
+from app.core.scheduling.validator import PlanValidator
 from evaluation.scenarios import load_scenarios, unmet_expectations, unmet_options
-
 
 
 def baseline_options(request: PlanRequest) -> tuple[PlanOption, ...]:
@@ -42,17 +41,6 @@ RANDOM_SCHEDULERS = {
     "baseline": (baseline_options, 300),
     "metis": (lambda request: PlanOptions.build(request, seconds_per_level=0.2), 60),
 }
-
-
-def broken_rules_in(request: PlanRequest, options: tuple[PlanOption, ...]) -> list[Violation]:
-    """Each option is checked against the limit it was allowed."""
-    return [
-        violation
-        for option in options
-        for violation in PlanValidator.validate(
-            request.model_copy(update={"longer_days": option.longer_days}), option.plan
-        )
-    ]
 
 
 def describe(option: PlanOption) -> str:
@@ -93,6 +81,7 @@ def print_score(request: PlanRequest, plan: Plan) -> None:
         "hard work late in the evening": f"{score.evening_minutes} min",
         "extra sessions": str(score.extra_sessions),
         "sessions too short": str(score.short_sessions),
+        "other work close to an exam": f"{score.near_exam_minutes} min",
         "beyond a 4-hour day": f"{score.crowded_minutes} min",
     }
     shown = ", ".join(f"{name}: {value}" for name, value in parts.items() if value[0] != "0")
@@ -172,7 +161,7 @@ def main() -> int:
             options_found = schedule(scenario.request)
             # The scorecard compares plans that keep to the user's limit.
             plan = next(o.plan for o in options_found if o.longer_days is None)
-            violations = broken_rules_in(scenario.request, options_found)
+            violations = PlanValidator.validate_options(scenario.request, options_found)
             unmet = unmet_expectations(scenario, plan)
             if name == "metis":
                 unmet += unmet_options(scenario, options_found)
@@ -215,7 +204,7 @@ def main() -> int:
         bad = []
         for number in range(cases):
             request = random_request(rng)
-            violations = broken_rules_in(request, stress(request))
+            violations = PlanValidator.validate_options(request, stress(request))
             if violations:
                 bad.append((number, violations[0]))
         print(f"  Random cases:      {cases - len(bad)} of {cases} valid")
