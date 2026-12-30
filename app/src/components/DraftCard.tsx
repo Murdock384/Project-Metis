@@ -1,7 +1,12 @@
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import dayjs from "dayjs";
 import { PlannedDraft } from "../api/assistant";
+import { colors, fonts, radii } from "../theme";
+import { categoryStyle } from "../theme/categories";
 import { formatDay, formatDuration, formatRange } from "../utils/time";
+import { AppText, Badge, Card, Icon, IconButton, layout } from "./ui";
+
+const WARNING = "#8a4b00";
 
 const FIELD_LABELS: Record<string, string> = {
   estimated_minutes: "duration",
@@ -22,6 +27,7 @@ interface DraftCardProps {
 }
 
 export function DraftCard({ draft, disabled, onEdit, onRemove }: DraftCardProps) {
+  const category = categoryStyle(draft.category);
   const details = [
     formatDuration(draft.estimated_minutes),
     draft.category,
@@ -32,61 +38,68 @@ export function DraftCard({ draft, disabled, onEdit, onRemove }: DraftCardProps)
   const guessed = draft.guessed.map((name) => FIELD_LABELS[name] ?? name);
 
   return (
-    <View style={[styles.card, draft.status !== "placed" && styles.cardWarning]}>
-      <Text style={styles.title}>{draft.title}</Text>
-      {draft.start_time && draft.end_time ? (
-        <Text style={styles.time}>
-          {formatDay(draft.start_time)} · {formatRange(draft.start_time, draft.end_time)}
-          {draft.fixed_start ? " · fixed" : ""}
-        </Text>
-      ) : (
-        <Text style={styles.noTime}>No time found</Text>
-      )}
-      {draft.note && <Text style={styles.note}>{draft.note}</Text>}
-      <Text style={styles.details}>{details.join(" · ")}</Text>
-      {guessed.length > 0 && (
-        <Text style={styles.guessed}>Estimated: {guessed.join(", ")}</Text>
-      )}
-      <View style={styles.actions}>
-        <TouchableOpacity
-          onPress={onEdit}
-          disabled={disabled}
-          accessibilityRole="button"
-          accessibilityLabel={`Edit ${draft.title}`}
-        >
-          <Text style={[styles.edit, disabled && styles.disabled]}>Edit</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPress={onRemove}
-          disabled={disabled}
-          accessibilityRole="button"
-          accessibilityLabel={`Remove ${draft.title}`}
-        >
-          <Text style={[styles.remove, disabled && styles.disabled]}>Remove</Text>
-        </TouchableOpacity>
+    <Card
+      style={[
+        styles.card,
+        { borderLeftColor: category.accent },
+        draft.status !== "placed" && styles.cardWarning,
+      ]}
+    >
+      <View style={[styles.icon, { backgroundColor: category.tint }]}>
+        <Icon name={category.icon} size={20} color={category.accent} />
       </View>
-    </View>
+      <View style={[layout.flex, styles.body]}>
+        <AppText variant="bodyStrong">{draft.title}</AppText>
+        {draft.start_time && draft.end_time ? (
+          <View style={layout.wrap}>
+            <AppText variant="caption" color={colors.primaryContainer} style={styles.time}>
+              {formatDay(draft.start_time)} · {formatRange(draft.start_time, draft.end_time)}
+            </AppText>
+            {draft.fixed_start ? <Badge label="FIXED" /> : null}
+          </View>
+        ) : (
+          <AppText variant="caption" color={WARNING} style={styles.time}>
+            No time found
+          </AppText>
+        )}
+        {draft.note ? (
+          <AppText variant="caption" color={WARNING}>
+            {draft.note}
+          </AppText>
+        ) : null}
+        <AppText variant="caption" color={colors.textMuted}>
+          {details.join(" · ")}
+        </AppText>
+        {guessed.length ? (
+          <AppText variant="caption" color={colors.textMuted}>
+            Estimated: {guessed.join(", ")}
+          </AppText>
+        ) : null}
+      </View>
+      <View style={disabled && styles.disabled} pointerEvents={disabled ? "none" : "auto"}>
+        <IconButton icon="edit" label={`Edit ${draft.title}`} onPress={onEdit} />
+        <IconButton
+          icon="close"
+          label={`Remove ${draft.title}`}
+          color={colors.textMuted}
+          onPress={onRemove}
+        />
+      </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderWidth: 1,
-    borderColor: "#dbe3f0",
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 10,
-    backgroundColor: "white",
+  card: { flexDirection: "row", gap: 12, borderLeftWidth: 4 },
+  cardWarning: { backgroundColor: "#fffaf2", borderLeftColor: colors.breakAccent },
+  icon: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.full,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  cardWarning: { borderColor: "#d97706", backgroundColor: "#fffbeb" },
-  title: { fontSize: 16, fontWeight: "600", color: "#111" },
-  time: { fontSize: 14, fontWeight: "600", color: "#2563eb", marginTop: 4 },
-  noTime: { fontSize: 14, fontWeight: "600", color: "#92400e", marginTop: 4 },
-  note: { fontSize: 13, color: "#92400e", marginTop: 4 },
-  details: { fontSize: 13, color: "#444", marginTop: 6 },
-  guessed: { fontSize: 12, color: "#666", fontStyle: "italic", marginTop: 4 },
-  actions: { flexDirection: "row", gap: 20, marginTop: 10 },
-  edit: { color: "#2563eb", fontWeight: "600", paddingVertical: 4 },
-  remove: { color: "#b91c1c", fontWeight: "600", paddingVertical: 4 },
+  body: { gap: 4 },
+  time: { fontFamily: fonts.bold },
   disabled: { opacity: 0.4 },
 });

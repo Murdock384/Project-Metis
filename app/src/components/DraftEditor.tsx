@@ -5,22 +5,34 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import dayjs from "dayjs";
 import { Draft, PreferredTime } from "../api/assistant";
+import { colors, radii, spacing } from "../theme";
+import { CATEGORIES } from "../theme/categories";
 import { parseTime, toLocalIso } from "../utils/time";
+import {
+  AppText,
+  Button,
+  Chip,
+  Field,
+  IconButton,
+  Input,
+  layout,
+  Message,
+  Segmented,
+} from "./ui";
 
 const RATINGS = [1, 2, 3, 4, 5].map((value) => ({ value, label: String(value) }));
-const PREFERRED: { value: PreferredTime | null; label: string }[] = [
-  { value: null, label: "Any" },
+const PREFERRED: { value: PreferredTime | "any"; label: string }[] = [
+  { value: "any", label: "Any" },
   { value: "morning", label: "Morning" },
   { value: "afternoon", label: "Afternoon" },
   { value: "evening", label: "Evening" },
 ];
+const DATE_FORMAT = "YYYY-MM-DD HH:MM";
 
 const toInput = (value: string | null) =>
   value ? dayjs(value).format("YYYY-MM-DD HH:mm") : "";
@@ -38,43 +50,6 @@ function fromInput(value: string): string | null | undefined {
   return toLocalIso(day.hour(time.hour).minute(time.minute));
 }
 
-function Options<T>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <>
-      <Text style={styles.label}>{label}</Text>
-      <View style={styles.options}>
-        {options.map((option) => {
-          const selected = option.value === value;
-          return (
-            <TouchableOpacity
-              key={option.label}
-              style={[styles.option, selected && styles.optionSelected]}
-              onPress={() => onChange(option.value)}
-              accessibilityRole="button"
-              accessibilityLabel={`${label}: ${option.label}`}
-              accessibilityState={{ selected }}
-            >
-              <Text style={selected ? styles.optionTextSelected : styles.optionText}>
-                {option.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </>
-  );
-}
-
 interface DraftEditorProps {
   draft: Draft;
   onClose: () => void;
@@ -82,11 +57,15 @@ interface DraftEditorProps {
 }
 
 export function DraftEditor({ draft, onClose, onSave }: DraftEditorProps) {
+  const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(draft.title);
   const [minutes, setMinutes] = useState(String(draft.estimated_minutes));
+  const [category, setCategory] = useState(draft.category);
   const [urgency, setUrgency] = useState(draft.urgency);
   const [difficulty, setDifficulty] = useState(draft.difficulty);
-  const [preferred, setPreferred] = useState(draft.preferred_time);
+  const [preferred, setPreferred] = useState<PreferredTime | "any">(
+    draft.preferred_time ?? "any",
+  );
   const [fixedStart, setFixedStart] = useState(toInput(draft.fixed_start));
   const [earliest, setEarliest] = useState(toInput(draft.earliest_start));
   const [deadline, setDeadline] = useState(toInput(draft.deadline));
@@ -106,14 +85,15 @@ export function DraftEditor({ draft, onClose, onSave }: DraftEditorProps) {
     if (Object.values(times).includes(undefined)) {
       return setError("Write dates like 2027-01-15 14:30, or leave them empty.");
     }
-    const next = {
+    const next: Draft = {
       ...draft,
       ...(times as Pick<Draft, "fixed_start" | "earliest_start" | "deadline">),
       title: title.trim(),
       estimated_minutes: duration,
+      category,
       urgency,
       difficulty,
-      preferred_time: preferred,
+      preferred_time: preferred === "any" ? null : preferred,
     };
     // Once changed by the user, a value is no longer an estimate.
     next.guessed = draft.guessed.filter(
@@ -128,88 +108,89 @@ export function DraftEditor({ draft, onClose, onSave }: DraftEditorProps) {
         style={styles.backdrop}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <View style={styles.sheet}>
-          <ScrollView keyboardShouldPersistTaps="handled">
-            <Text style={styles.heading}>Edit draft</Text>
-
-            <Text style={styles.label}>Title</Text>
-            <TextInput
-              style={styles.input}
-              value={title}
-              onChangeText={setTitle}
-              maxLength={200}
-              accessibilityLabel="Title"
-            />
-
-            <Text style={styles.label}>Duration in minutes</Text>
-            <TextInput
-              style={styles.input}
-              value={minutes}
-              onChangeText={setMinutes}
-              keyboardType="number-pad"
-              accessibilityLabel="Duration in minutes"
-            />
-
-            <Options label="Urgency" options={RATINGS} value={urgency} onChange={setUrgency} />
-            <Options
-              label="Difficulty"
-              options={RATINGS}
-              value={difficulty}
-              onChange={setDifficulty}
-            />
-            <Options
-              label="Preferred time of day"
-              options={PREFERRED}
-              value={preferred}
-              onChange={setPreferred}
-            />
-
-            <Text style={styles.label}>Exact start (empty: Metis picks a time)</Text>
-            <TextInput
-              style={styles.input}
-              value={fixedStart}
-              onChangeText={setFixedStart}
-              placeholder="YYYY-MM-DD HH:MM"
-              placeholderTextColor="#777"
-              accessibilityLabel="Exact start"
-            />
-            <Text style={styles.label}>Not before</Text>
-            <TextInput
-              style={styles.input}
-              value={earliest}
-              onChangeText={setEarliest}
-              placeholder="YYYY-MM-DD HH:MM"
-              placeholderTextColor="#777"
-              accessibilityLabel="Not before"
-            />
-            <Text style={styles.label}>Deadline</Text>
-            <TextInput
-              style={styles.input}
-              value={deadline}
-              onChangeText={setDeadline}
-              placeholder="YYYY-MM-DD HH:MM"
-              placeholderTextColor="#777"
-              accessibilityLabel="Deadline"
-            />
-
-            {error && <Text style={styles.error}>{error}</Text>}
-            <View style={styles.actions}>
-              <TouchableOpacity
-                style={styles.button}
-                onPress={onClose}
-                accessibilityRole="button"
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <View style={layout.between}>
+            <AppText variant="h2">Edit draft</AppText>
+            <IconButton icon="close" label="Close editor" onPress={onClose} />
+          </View>
+          <ScrollView
+            contentContainerStyle={styles.form}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Field label="Title">
+              <Input
+                accessibilityLabel="Title"
+                value={title}
+                onChangeText={setTitle}
+                maxLength={200}
+              />
+            </Field>
+            <Field label="Estimated time (minutes)">
+              <Input
+                accessibilityLabel="Duration in minutes"
+                value={minutes}
+                onChangeText={setMinutes}
+                keyboardType="number-pad"
+              />
+            </Field>
+            <Field label="Category">
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chips}
               >
-                <Text style={styles.cancelText}>Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.button, styles.save]}
-                onPress={save}
-                accessibilityRole="button"
-              >
-                <Text style={styles.saveText}>Update plan</Text>
-              </TouchableOpacity>
+                {CATEGORIES.map((item) => (
+                  <Chip
+                    key={item}
+                    label={item}
+                    selected={item === category}
+                    onPress={() => setCategory(item)}
+                  />
+                ))}
+              </ScrollView>
+            </Field>
+            <View style={styles.pair}>
+              <View style={layout.flex}>
+                <Field label="Difficulty">
+                  <Segmented options={RATINGS} value={difficulty} onChange={setDifficulty} />
+                </Field>
+              </View>
+              <View style={layout.flex}>
+                <Field label="Urgency">
+                  <Segmented options={RATINGS} value={urgency} onChange={setUrgency} />
+                </Field>
+              </View>
             </View>
+            <Field label="Preferred time of day">
+              <Segmented options={PREFERRED} value={preferred} onChange={setPreferred} />
+            </Field>
+            <Field label="Exact start (empty: Metis picks a time)">
+              <Input
+                accessibilityLabel="Exact start"
+                value={fixedStart}
+                onChangeText={setFixedStart}
+                placeholder={DATE_FORMAT}
+              />
+            </Field>
+            <Field label="Not before">
+              <Input
+                accessibilityLabel="Not before"
+                value={earliest}
+                onChangeText={setEarliest}
+                placeholder={DATE_FORMAT}
+              />
+            </Field>
+            <Field label="Deadline">
+              <Input
+                accessibilityLabel="Deadline"
+                value={deadline}
+                onChangeText={setDeadline}
+                placeholder={DATE_FORMAT}
+              />
+            </Field>
           </ScrollView>
+          {error ? <Message tone="error">{error}</Message> : null}
+          <Button label="Update plan" icon="check" onPress={save} />
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -219,48 +200,21 @@ export function DraftEditor({ draft, onClose, onSave }: DraftEditorProps) {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: "rgba(0, 20, 20, 0.4)",
     justifyContent: "flex-end",
   },
   sheet: {
-    backgroundColor: "white",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 20,
-    maxHeight: "90%",
+    width: "100%",
+    maxWidth: 480,
+    alignSelf: "center",
+    maxHeight: "92%",
+    gap: 12,
+    padding: spacing.margin,
+    backgroundColor: colors.background,
+    borderTopLeftRadius: radii.xxl,
+    borderTopRightRadius: radii.xxl,
   },
-  heading: { fontSize: 18, fontWeight: "600" },
-  label: { fontSize: 13, color: "#444", marginTop: 12, marginBottom: 4 },
-  input: {
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 15,
-  },
-  options: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  option: {
-    minWidth: 40,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  optionSelected: { backgroundColor: "#2563eb", borderColor: "#2563eb" },
-  optionText: { color: "#333" },
-  optionTextSelected: { color: "white", fontWeight: "600" },
-  error: { color: "#b91c1c", marginTop: 12 },
-  actions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 10,
-    marginTop: 20,
-  },
-  button: { paddingHorizontal: 18, paddingVertical: 10, borderRadius: 8 },
-  save: { backgroundColor: "#2563eb" },
-  saveText: { color: "white", fontWeight: "600" },
-  cancelText: { color: "#444" },
+  form: { gap: 16, paddingBottom: 8 },
+  chips: { gap: 8, paddingRight: 8 },
+  pair: { flexDirection: "row", gap: 12 },
 });

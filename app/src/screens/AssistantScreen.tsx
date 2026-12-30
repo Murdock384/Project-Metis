@@ -1,21 +1,31 @@
-import { useRef, useState } from "react";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
-  ScrollView,
+  Pressable,
   StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
   View,
 } from "react-native";
 import { Draft } from "../api/assistant";
 import { DraftCard } from "../components/DraftCard";
 import { DraftEditor } from "../components/DraftEditor";
-import { Assistant } from "../hooks/useAssistant";
+import {
+  AppText,
+  Button,
+  Card,
+  Icon,
+  IconButton,
+  Input,
+  layout,
+  Message,
+  Screen,
+} from "../components/ui";
+import { useAssistant } from "../hooks/useAssistant";
 import { useVoiceRecorder } from "../hooks/useVoiceRecorder";
+import { RootStackParamList } from "../navigation/types";
+import { colors, radii, shadows } from "../theme";
 
 const EXAMPLES = [
   "Gym tomorrow morning for an hour",
@@ -27,26 +37,33 @@ function Bubble({ role, text }: { role: "user" | "assistant"; text: string }) {
   const mine = role === "user";
   return (
     <View style={[styles.bubble, mine ? styles.userBubble : styles.assistantBubble]}>
-      <Text style={mine ? styles.userText : styles.assistantText}>{text}</Text>
+      <AppText color={mine ? colors.onPrimary : colors.text}>{text}</AppText>
     </View>
   );
 }
 
-interface AssistantScreenProps {
-  assistant: Assistant;
-  onClose: () => void;
-}
-
-export function AssistantScreen({ assistant, onClose }: AssistantScreenProps) {
+export function AssistantScreen({
+  navigation,
+}: NativeStackScreenProps<RootStackParamList, "Assistant">) {
+  const assistant = useAssistant();
+  const { messages, drafts, error, isBusy, isThinking, pendingPrompt, savedDate } = assistant;
   const [text, setText] = useState("");
   const [editing, setEditing] = useState<Draft | null>(null);
-  const scroll = useRef<ScrollView>(null);
-  const { messages, drafts, error, isBusy, isThinking, pendingPrompt } = assistant;
 
   const recorder = useVoiceRecorder({
     onRecorded: (audioUri) => assistant.send({ text: "", audioUri }),
     onError: assistant.setError,
   });
+
+  // Leaving by any route, including the system back gesture, drops the recording.
+  const { isRecording, cancel } = recorder;
+  useEffect(
+    () =>
+      navigation.addListener("beforeRemove", () => {
+        if (isRecording) cancel();
+      }),
+    [navigation, isRecording, cancel],
+  );
 
   const startRecording = () => {
     assistant.setError(null);
@@ -60,183 +77,162 @@ export function AssistantScreen({ assistant, onClose }: AssistantScreenProps) {
     assistant.send({ text: message });
   };
 
-  const close = async () => {
-    if (recorder.isRecording) await recorder.cancel();
-    onClose();
-  };
-
   const unplaced = drafts.filter((draft) => draft.status === "unplaced").length;
   const hasConflict = drafts.some((draft) => draft.status === "conflict");
-  const cannotConfirm = isBusy || hasConflict;
+  const time = `${Math.floor(recorder.seconds / 60)}:${String(recorder.seconds % 60).padStart(2, "0")}`;
+
+  const composer = isRecording ? (
+    <View style={layout.row}>
+      <View style={styles.recordingDot} />
+      <AppText variant="bodyStrong" color={colors.error} style={layout.flex}>
+        Recording {time}
+      </AppText>
+      <Button compact variant="ghost" label="Cancel" onPress={recorder.cancel} />
+      <Button compact icon="send" label="Stop and send" onPress={recorder.stop} />
+    </View>
+  ) : (
+    <View style={styles.composer}>
+      <Input
+        accessibilityLabel="Message"
+        style={styles.input}
+        value={text}
+        onChangeText={setText}
+        placeholder="What do you need to do?"
+        maxLength={4000}
+        multiline
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={text.trim() ? "Send" : "Record a voice message"}
+        accessibilityState={{ disabled: isBusy }}
+        disabled={isBusy}
+        onPress={text.trim() ? sendText : startRecording}
+        style={[styles.sendButton, isBusy && styles.dimmed]}
+      >
+        <Icon name={text.trim() ? "send" : "mic"} color={colors.onPrimary} />
+      </Pressable>
+    </View>
+  );
 
   return (
-    <SafeAreaView style={styles.container}>
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+    <KeyboardAvoidingView
+      style={layout.flex}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <Screen
+        title="Metis Assistant"
+        left={<IconButton icon="arrow-back" label="Back" onPress={navigation.goBack} />}
+        footer={composer}
+        followContent
       >
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Metis Assistant</Text>
-          <TouchableOpacity onPress={close} accessibilityRole="button">
-            <Text style={styles.link}>Close</Text>
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView
-          ref={scroll}
-          style={styles.container}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}
-        >
-          {messages.length === 0 && !pendingPrompt && (
-            <View>
-              <Text style={styles.intro}>
-                Tell me what you need to do. I'll turn it into tasks and find time for
-                them. Nothing is saved until you confirm.
-              </Text>
-              {EXAMPLES.map((example) => (
-                <TouchableOpacity
-                  key={example}
-                  style={styles.example}
-                  onPress={() => setText(example)}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.link}>{example}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          {messages.map((message, index) => (
-            <Bubble key={index} {...message} />
-          ))}
-          {pendingPrompt && (
-            <Bubble role="user" text={pendingPrompt.text || "Voice message"} />
-          )}
-          {assistant.retry && (
-            <TouchableOpacity
-              style={styles.retry}
-              onPress={assistant.retry}
-              disabled={isBusy}
-              accessibilityRole="button"
-              accessibilityLabel="Try again"
-            >
-              <Text style={styles.link}>Not answered. Try again</Text>
-            </TouchableOpacity>
-          )}
-          {isThinking && <ActivityIndicator style={styles.thinking} color="#2563eb" />}
-
-          {drafts.length > 0 && (
-            <View style={styles.drafts}>
-              <Text style={styles.draftsTitle}>Proposed plan (not saved yet)</Text>
-              {drafts.map((draft) => (
-                <DraftCard
-                  key={draft.id}
-                  draft={draft}
-                  disabled={isBusy}
-                  onEdit={() => setEditing(draft)}
-                  onRemove={() => assistant.removeDraft(draft.id)}
-                />
-              ))}
-              {hasConflict && (
-                <Text style={styles.hint}>
-                  Edit or remove the conflicting task before confirming.
-                </Text>
-              )}
-              {unplaced > 0 && (
-                <Text style={styles.hint}>
-                  {unplaced} without a time will be saved as pending.
-                </Text>
-              )}
-              <View style={styles.row}>
-                <TouchableOpacity
-                  style={[styles.button, cannotConfirm && styles.disabled]}
-                  onPress={assistant.confirm}
-                  disabled={cannotConfirm}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.buttonText}>
-                    {assistant.isConfirming ? "Saving..." : `Confirm ${drafts.length}`}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.plainButton}
-                  onPress={assistant.discard}
-                  disabled={isBusy}
-                  accessibilityRole="button"
-                >
-                  <Text style={styles.discardText}>Discard</Text>
-                </TouchableOpacity>
+        {messages.length === 0 && !pendingPrompt ? (
+          <>
+            <Card style={styles.intro}>
+              <View style={styles.introIcon}>
+                <Icon name="auto-awesome" size={20} />
               </View>
+              <View style={layout.flex}>
+                <AppText variant="h3">What's on your mind?</AppText>
+                <AppText color={colors.textMuted}>
+                  Type or say what you need to do. Metis turns it into tasks and finds time
+                  for them. Nothing is saved until you confirm.
+                </AppText>
+              </View>
+            </Card>
+            <View style={styles.examples}>
+              {EXAMPLES.map((example) => (
+                <Pressable
+                  key={example}
+                  accessibilityRole="button"
+                  onPress={() => setText(example)}
+                  style={styles.example}
+                >
+                  <AppText variant="caption" color={colors.primaryContainer}>
+                    {example}
+                  </AppText>
+                </Pressable>
+              ))}
             </View>
-          )}
+          </>
+        ) : null}
 
-          {error && (
-            <View style={styles.error} accessibilityRole="alert">
-              <Text style={styles.errorText}>{error}</Text>
+        {messages.map((message, index) => (
+          <Bubble key={index} {...message} />
+        ))}
+        {pendingPrompt ? (
+          <Bubble role="user" text={pendingPrompt.text || "Voice message"} />
+        ) : null}
+        {assistant.retry ? (
+          <Button
+            compact
+            variant="ghost"
+            icon="refresh"
+            label="Not answered. Try again"
+            disabled={isBusy}
+            onPress={assistant.retry}
+            style={styles.retry}
+          />
+        ) : null}
+        {isThinking ? (
+          <ActivityIndicator style={styles.thinking} color={colors.primary} />
+        ) : null}
+
+        {savedDate ? (
+          <Button
+            compact
+            variant="tonal"
+            icon="event-note"
+            label="See it in Planner"
+            onPress={() =>
+              navigation.popTo("Tabs", { screen: "Planner", params: { date: savedDate } })
+            }
+            style={styles.planner}
+          />
+        ) : null}
+
+        {drafts.length ? (
+          <View style={styles.drafts}>
+            <AppText variant="label" color={colors.textMuted}>
+              PROPOSED PLAN, NOT SAVED YET
+            </AppText>
+            {drafts.map((draft) => (
+              <DraftCard
+                key={draft.id}
+                draft={draft}
+                disabled={isBusy}
+                onEdit={() => setEditing(draft)}
+                onRemove={() => assistant.removeDraft(draft.id)}
+              />
+            ))}
+            {hasConflict ? (
+              <Message>Edit or remove the conflicting task before confirming.</Message>
+            ) : null}
+            {unplaced ? (
+              <Message>{`${unplaced} without a time will be saved as unscheduled.`}</Message>
+            ) : null}
+            <View style={styles.actions}>
+              <Button
+                label={`Confirm ${drafts.length}`}
+                icon="check"
+                loading={assistant.isConfirming}
+                disabled={isBusy || hasConflict}
+                onPress={assistant.confirm}
+                style={layout.flex}
+              />
+              <Button
+                variant="outline"
+                label="Discard"
+                disabled={isBusy}
+                onPress={assistant.discard}
+              />
             </View>
-          )}
-        </ScrollView>
-
-        {recorder.isRecording ? (
-          <View style={styles.composer}>
-            <Text style={styles.recording}>
-              Recording {Math.floor(recorder.seconds / 60)}:
-              {String(recorder.seconds % 60).padStart(2, "0")}
-            </Text>
-            <TouchableOpacity
-              style={styles.plainButton}
-              onPress={recorder.cancel}
-              accessibilityRole="button"
-            >
-              <Text style={styles.discardText}>Cancel</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.button}
-              onPress={recorder.stop}
-              accessibilityRole="button"
-            >
-              <Text style={styles.buttonText}>Stop and send</Text>
-            </TouchableOpacity>
           </View>
-        ) : (
-          <View style={styles.composer}>
-            <TextInput
-              style={styles.input}
-              value={text}
-              onChangeText={setText}
-              placeholder="What do you need to do?"
-              placeholderTextColor="#777"
-              accessibilityLabel="Message"
-              maxLength={4000}
-              multiline
-            />
-            {text.trim() ? (
-              <TouchableOpacity
-                style={[styles.button, isBusy && styles.disabled]}
-                onPress={sendText}
-                disabled={isBusy}
-                accessibilityRole="button"
-              >
-                <Text style={styles.buttonText}>Send</Text>
-              </TouchableOpacity>
-            ) : (
-              <TouchableOpacity
-                style={[styles.button, isBusy && styles.disabled]}
-                onPress={startRecording}
-                disabled={isBusy}
-                accessibilityRole="button"
-                accessibilityLabel="Record a voice message"
-              >
-                <Text style={styles.buttonText}>Speak</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
-      </KeyboardAvoidingView>
+        ) : null}
 
-      {editing && (
+        {error ? <Message tone="error">{error}</Message> : null}
+      </Screen>
+
+      {editing ? (
         <DraftEditor
           draft={editing}
           onClose={() => setEditing(null)}
@@ -245,79 +241,69 @@ export function AssistantScreen({ assistant, onClose }: AssistantScreenProps) {
             assistant.updateDraft(draft);
           }}
         />
-      )}
-    </SafeAreaView>
+      ) : null}
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#fff" },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  dimmed: { opacity: 0.5 },
+  intro: { flexDirection: "row", gap: 14 },
+  introIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.full,
     alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.secondaryContainer,
+  },
+  examples: { gap: 8, alignItems: "flex-start" },
+  example: {
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: radii.full,
+    backgroundColor: colors.tealTint,
+    borderWidth: 1,
+    borderColor: colors.secondaryContainer,
+  },
+  bubble: {
+    maxWidth: "85%",
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#eee",
+    borderRadius: radii.xl,
   },
-  headerTitle: { fontSize: 18, fontWeight: "700" },
-  link: { color: "#2563eb", fontWeight: "600", fontSize: 14 },
-  content: { padding: 16 },
-  intro: { fontSize: 15, lineHeight: 22, color: "#333", marginBottom: 14 },
-  example: {
-    borderWidth: 1,
-    borderColor: "#dbe3f0",
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 8,
+  userBubble: {
+    alignSelf: "flex-end",
+    backgroundColor: colors.primaryContainer,
+    borderBottomRightRadius: radii.sm,
   },
-  bubble: { maxWidth: "85%", borderRadius: 14, padding: 12, marginBottom: 10 },
-  userBubble: { alignSelf: "flex-end", backgroundColor: "#2563eb" },
-  assistantBubble: { alignSelf: "flex-start", backgroundColor: "#f1f4f9" },
-  userText: { color: "white", fontSize: 15 },
-  assistantText: { color: "#111", fontSize: 15 },
-  retry: { alignSelf: "flex-end", paddingVertical: 4, marginBottom: 10 },
-  thinking: { alignSelf: "flex-start", margin: 8 },
-  drafts: { marginTop: 6 },
-  draftsTitle: { fontSize: 14, fontWeight: "700", color: "#333", marginBottom: 8 },
-  hint: { fontSize: 13, color: "#92400e", marginBottom: 8 },
-  row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  button: {
-    backgroundColor: "#2563eb",
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderRadius: 8,
+  assistantBubble: {
+    alignSelf: "flex-start",
+    backgroundColor: colors.surface,
+    borderBottomLeftRadius: radii.sm,
+    ...shadows.card,
   },
-  buttonText: { color: "white", fontWeight: "600", fontSize: 14 },
-  plainButton: { paddingHorizontal: 12, paddingVertical: 11 },
-  discardText: { color: "#b91c1c", fontWeight: "600", fontSize: 14 },
-  disabled: { opacity: 0.4 },
-  error: {
-    backgroundColor: "#fef2f2",
-    borderRadius: 10,
-    padding: 12,
-    marginTop: 12,
-    gap: 8,
-  },
-  errorText: { color: "#991b1b", fontSize: 14 },
-  composer: {
-    flexDirection: "row",
+  retry: { alignSelf: "flex-end" },
+  thinking: { alignSelf: "flex-start" },
+  planner: { alignSelf: "flex-start" },
+  drafts: { gap: 12 },
+  actions: { flexDirection: "row", gap: 10 },
+  composer: { flexDirection: "row", alignItems: "flex-end", gap: 10 },
+  input: { flex: 1, minHeight: 48, maxHeight: 120 },
+  sendButton: {
+    width: 48,
+    height: 48,
+    borderRadius: radii.full,
     alignItems: "center",
-    gap: 8,
-    padding: 12,
-    borderTopWidth: 1,
-    borderTopColor: "#eee",
+    justifyContent: "center",
+    backgroundColor: colors.primaryContainer,
   },
-  recording: { flex: 1, color: "#b91c1c", fontWeight: "600" },
-  input: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: "#ccc",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 15,
-    maxHeight: 120,
+  recordingDot: {
+    width: 10,
+    height: 10,
+    borderRadius: radii.full,
+    backgroundColor: colors.error,
   },
 });

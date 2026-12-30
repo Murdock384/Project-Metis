@@ -22,14 +22,14 @@ export function useVoiceRecorder({ onRecorded, onError }: VoiceRecorderOptions) 
   // Guards against double taps while an async start or stop is running.
   const changing = useRef(false);
 
-  const change = async (action: () => Promise<void>, failure: string) => {
+  const change = async (action: () => Promise<void>, failure: string | null) => {
     if (changing.current) return;
     changing.current = true;
     try {
       await action();
     } catch {
       setIsRecording(false);
-      onError(failure);
+      if (failure) onError(failure);
     } finally {
       changing.current = false;
     }
@@ -55,7 +55,7 @@ export function useVoiceRecorder({ onRecorded, onError }: VoiceRecorderOptions) 
       if (!keep) return;
       if (recorder.uri) onRecorded(recorder.uri);
       else onError("The recording was lost. Please try again.");
-    }, "Couldn't finish the recording. Please try again.");
+    }, keep ? "Couldn't finish the recording. Please try again." : null);
 
   const seconds = isRecording ? Math.floor(state.durationMillis / 1000) : 0;
 

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { createContext, ReactNode, useContext, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import axios from "axios";
 import {
   ChatTurn,
@@ -10,6 +10,8 @@ import {
   previewDrafts,
 } from "../api/assistant";
 import { errorMessage } from "../api/errors";
+import { toLocalIso } from "../utils/time";
+import { useRefresh } from "./useMetisData";
 
 /** What the user sent: typed text or the location of a recording. */
 export interface Prompt {
@@ -19,15 +21,13 @@ export interface Prompt {
 
 const HISTORY_TURNS = 10;
 
-/**
- * Conversation and drafts for the assistant. Kept apart from the screen so
- * closing it doesn't lose a plan the user hasn't confirmed yet.
- */
-export function useAssistant() {
-  const queryClient = useQueryClient();
+function useAssistantState() {
+  const refresh = useRefresh();
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [drafts, setDrafts] = useState<PlannedDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** Start of the first task just saved, or now if none got a time. */
+  const [savedDate, setSavedDate] = useState<string | null>(null);
 
   const say = (...turns: ChatTurn[]) =>
     setMessages((current) => [...current, ...turns]);
@@ -40,7 +40,10 @@ export function useAssistant() {
         history: messages.slice(-HISTORY_TURNS),
         drafts,
       }),
-    onMutate: () => setError(null),
+    onMutate: () => {
+      setError(null);
+      setSavedDate(null);
+    },
     onSuccess: (result, prompt) => {
       const reply = [result.reply, result.question].filter(Boolean).join("\n\n");
       say(
@@ -63,15 +66,16 @@ export function useAssistant() {
     mutationFn: () => confirmDrafts(drafts),
     onMutate: () => setError(null),
     onSuccess: ({ events, pending_tasks: pending }) => {
-      queryClient.invalidateQueries({ queryKey: ["events"] });
-      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      refresh();
       const parts = [];
       if (events.length) parts.push(`Added ${events.length} to your calendar.`);
       if (pending.length) {
-        parts.push(`Saved ${pending.length} as pending, without a time.`);
+        parts.push(`Saved ${pending.length} as unscheduled.`);
       }
       say({ role: "assistant", text: parts.join(" ") });
       setDrafts([]);
+      const starts = events.map((event) => event.start_time).sort();
+      setSavedDate(starts[0] ?? toLocalIso(new Date()));
     },
     onError: async (failure) => {
       const reason = errorMessage(failure);
@@ -99,6 +103,7 @@ export function useAssistant() {
     drafts,
     error,
     setError,
+    savedDate,
     isThinking: plan.isPending,
     isConfirming: confirm.isPending,
     isBusy: plan.isPending || preview.isPending || confirm.isPending,
@@ -118,4 +123,22 @@ export function useAssistant() {
   };
 }
 
-export type Assistant = ReturnType<typeof useAssistant>;
+const AssistantContext = createContext<ReturnType<typeof useAssistantState> | null>(null);
+
+/**
+ * Holds the conversation and drafts above the navigator, so leaving the chat
+ * doesn't lose a plan the user hasn't confirmed yet.
+ */
+export function AssistantProvider({ children }: { children: ReactNode }) {
+  return (
+    <AssistantContext.Provider value={useAssistantState()}>
+      {children}
+    </AssistantContext.Provider>
+  );
+}
+
+export function useAssistant() {
+  const assistant = useContext(AssistantContext);
+  if (!assistant) throw new Error("useAssistant needs an AssistantProvider");
+  return assistant;
+}
