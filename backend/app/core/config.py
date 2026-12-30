@@ -19,8 +19,19 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["*"]
 
+    # All event times are stored as naive local time in this zone.
+    user_timezone: str = "Europe/Warsaw"
+
+    # The key stays on the backend; the app only talks to /assistant.
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-helium"
+    gemini_timeout_seconds: float = 45.0
+
     class Config:
         env_file = ".env"
+        # .env is shared between feature branches, so tolerate keys that only
+        # another branch knows about.
+        extra = "ignore"
 
 
 settings = Settings()

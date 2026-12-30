@@ -24,6 +24,13 @@ class Task(Base):
     estimated_minutes: Mapped[int] = mapped_column(default=30)
     category: Mapped[str | None] = mapped_column(String(60), nullable=True)
 
+    # Optional limits for the solver, in local time. The task must finish by
+    # `deadline` and can't start before `earliest_start`; `preferred_time`
+    # ("morning", "afternoon" or "evening") is only a preference.
+    deadline: Mapped[datetime | None] = mapped_column(nullable=True)
+    earliest_start: Mapped[datetime | None] = mapped_column(nullable=True)
+    preferred_time: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
     # pending -> scheduled -> done ; scheduling can also bounce back to pending
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
 

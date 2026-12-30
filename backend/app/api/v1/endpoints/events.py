@@ -1,10 +1,9 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.time import LocalDatetime
 from app.db.base import get_db
 from app.models.scheduled_event import ScheduledEvent
 from app.models.task import Task
@@ -13,7 +12,7 @@ from app.schemas.event import EventCreate, EventRead, EventUpdate
 router = APIRouter(prefix="/events", tags=["events"])
 
 
-def _to_event_read(event: ScheduledEvent, task: Task) -> EventRead:
+def to_event_read(event: ScheduledEvent, task: Task) -> EventRead:
     return EventRead(
         id=event.id,
         task_id=event.task_id,
@@ -28,8 +27,8 @@ def _to_event_read(event: ScheduledEvent, task: Task) -> EventRead:
 
 @router.get("", response_model=list[EventRead])
 def list_events(
-    start: datetime | None = None,
-    end: datetime | None = None,
+    start: LocalDatetime | None = None,
+    end: LocalDatetime | None = None,
     db: Session = Depends(get_db),
 ):
     stmt = select(ScheduledEvent).where(ScheduledEvent.user_id == settings.dev_user_id)
@@ -39,7 +38,7 @@ def list_events(
         stmt = stmt.where(ScheduledEvent.start_time <= end)
     stmt = stmt.order_by(ScheduledEvent.start_time)
     events = db.scalars(stmt).all()
-    return [_to_event_read(e, e.task) for e in events]
+    return [to_event_read(e, e.task) for e in events]
 
 
 @router.post("", response_model=EventRead, status_code=201)
@@ -76,7 +75,7 @@ def create_event(payload: EventCreate, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(event)
     db.refresh(task)
-    return _to_event_read(event, task)
+    return to_event_read(event, task)
 
 
 @router.patch("/{event_id}", response_model=EventRead)
@@ -94,7 +93,7 @@ def update_event(event_id: int, payload: EventUpdate, db: Session = Depends(get_
     event.source = "manual"
     db.commit()
     db.refresh(event)
-    return _to_event_read(event, event.task)
+    return to_event_read(event, event.task)
 
 
 @router.delete("/{event_id}", status_code=204)

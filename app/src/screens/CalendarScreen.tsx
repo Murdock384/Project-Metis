@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Modal,
   SafeAreaView,
   StyleSheet,
   Text,
@@ -22,6 +23,9 @@ import {
 } from "../types";
 import { TaskFormModal, TaskFormValues } from "../components/TaskFormModal";
 import { EventActionModal } from "../components/EventActionModal";
+import { useAssistant } from "../hooks/useAssistant";
+import { toLocalIso } from "../utils/time";
+import { AssistantScreen } from "./AssistantScreen";
 
 interface CalendarEvent {
   title: string;
@@ -32,6 +36,8 @@ interface CalendarEvent {
 
 export function CalendarScreen() {
   const queryClient = useQueryClient();
+  const assistant = useAssistant();
+  const [assistantVisible, setAssistantVisible] = useState(false);
   const [addTaskVisible, setAddTaskVisible] = useState(false);
   const [quickAddStart, setQuickAddStart] = useState<Date | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<ScheduledEvent | null>(
@@ -105,8 +111,8 @@ export function CalendarScreen() {
       difficulty: values.difficulty,
       urgency: values.urgency,
       category: values.category || undefined,
-      start_time: quickAddStart.toISOString(),
-      end_time: endTime.toISOString(),
+      start_time: toLocalIso(quickAddStart),
+      end_time: toLocalIso(endTime),
     });
     setQuickAddStart(null);
   };
@@ -121,8 +127,8 @@ export function CalendarScreen() {
     updateEventMutation.mutate({
       id: event.id,
       payload: {
-        start_time: newStart.toISOString(),
-        end_time: newEnd.toISOString(),
+        start_time: toLocalIso(newStart),
+        end_time: toLocalIso(newEnd),
       },
     });
     setSelectedEvent(null);
@@ -135,7 +141,7 @@ export function CalendarScreen() {
     if (newEnd <= new Date(event.start_time)) return;
     updateEventMutation.mutate({
       id: event.id,
-      payload: { end_time: newEnd.toISOString() },
+      payload: { end_time: toLocalIso(newEnd) },
     });
     setSelectedEvent(null);
   };
@@ -167,6 +173,13 @@ export function CalendarScreen() {
           >
             <Text style={styles.headerButtonText}>+ Task</Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.headerButton}
+            onPress={() => setAssistantVisible(true)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.headerButtonText}>Assistant</Text>
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -178,6 +191,17 @@ export function CalendarScreen() {
         onPressEvent={(event) => setSelectedEvent(event.raw)}
         onPressCell={(date) => setQuickAddStart(date)}
       />
+
+      <Modal
+        visible={assistantVisible}
+        animationType="slide"
+        onRequestClose={() => setAssistantVisible(false)}
+      >
+        <AssistantScreen
+          assistant={assistant}
+          onClose={() => setAssistantVisible(false)}
+        />
+      </Modal>
 
       <TaskFormModal
         visible={addTaskVisible}

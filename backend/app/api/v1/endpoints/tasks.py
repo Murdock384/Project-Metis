@@ -4,17 +4,14 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.endpoints.preferences import get_or_create_preference
 from app.core.config import settings
+from app.core.time import local_now
 from app.db.base import get_db
 from app.models.scheduled_event import ScheduledEvent
 from app.models.task import Task
 from app.schemas.event import EventRead, ScheduleRunResult
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
-from app.services.scheduler_service import (
-    BusyBlock,
-    SchedulableTask,
-    SchedulerPreferences,
-    schedule_pending_tasks,
-)
+from app.services.planning_service import load_busy_blocks, to_scheduler_preferences
+from app.services.scheduler_service import SchedulableTask, schedule_pending_tasks
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -67,10 +64,6 @@ def run_scheduler(db: Session = Depends(get_db)):
         select(Task).where(Task.user_id == settings.dev_user_id, Task.status == "pending")
     ).all()
 
-    existing_events = db.scalars(
-        select(ScheduledEvent).where(ScheduledEvent.user_id == settings.dev_user_id)
-    ).all()
-
     if not pending_tasks:
         return ScheduleRunResult(scheduled_count=0, skipped_count=0, events=[])
 
@@ -81,26 +74,16 @@ def run_scheduler(db: Session = Depends(get_db)):
             difficulty=t.difficulty,
             estimated_minutes=t.estimated_minutes,
             category=t.category,
+            deadline=t.deadline,
+            earliest_start=t.earliest_start,
+            preferred_time=t.preferred_time,
         )
         for t in pending_tasks
     ]
-    busy = [BusyBlock(start_time=e.start_time, end_time=e.end_time) for e in existing_events]
+    busy = load_busy_blocks(db, settings.dev_user_id)
+    prefs = to_scheduler_preferences(get_or_create_preference(db))
 
-    preference = get_or_create_preference(db)
-    prefs = SchedulerPreferences(
-        work_start_hour=preference.work_start_hour,
-        work_end_hour=preference.work_end_hour,
-        horizon_days=preference.horizon_days,
-        slot_minutes=preference.slot_minutes,
-        peak_focus_start_hour=preference.peak_focus_start_hour,
-        peak_focus_end_hour=preference.peak_focus_end_hour,
-        min_break_minutes=preference.min_break_minutes,
-        max_daily_task_minutes=preference.max_daily_task_minutes,
-        preferred_categories=list(preference.preferred_categories or []),
-        disliked_categories=list(preference.disliked_categories or []),
-    )
-
-    results = schedule_pending_tasks(schedulable, busy, prefs)
+    results = schedule_pending_tasks(schedulable, busy, prefs, now=local_now())
 
     created_events: list[ScheduledEvent] = []
     scheduled_count = 0

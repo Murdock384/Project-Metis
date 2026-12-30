@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.db.base import Base, SessionLocal, engine
+from app.db.upgrade import add_missing_columns
 from app.models.user import User
 
 
@@ -21,6 +22,7 @@ def _seed_dev_user() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    add_missing_columns(engine)
     Base.metadata.create_all(bind=engine)
     _seed_dev_user()
     yield

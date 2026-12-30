@@ -7,9 +7,11 @@ dependencies = [
     "fastapi==0.115.0",
     "uvicorn[standard]==0.32.0",
     "sqlalchemy==2.0.35",
-    "pydantic==2.9.2",
+    "pydantic>=2.12.5,<3",
     "pydantic-settings==2.5.2",
     "ortools==9.14.6206",
+    "google-genai>=3.12,<4",
+    "python-multipart>=0.0.20",
 ]
 
 [build-system]
@@ -18,3 +20,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["app"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+]

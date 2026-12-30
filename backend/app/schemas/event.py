@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.core.time import LocalDatetime
+
 
 class EventCreate(BaseModel):
     """Manual quick-add. Either reference an existing task via `task_id`,
@@ -13,8 +15,8 @@ class EventCreate(BaseModel):
     urgency: int = Field(default=3, ge=1, le=5)
     category: str | None = Field(default=None, max_length=60)
 
-    start_time: datetime
-    end_time: datetime
+    start_time: LocalDatetime
+    end_time: LocalDatetime
 
     @model_validator(mode="after")
     def check_task_reference(self):
@@ -26,8 +28,8 @@ class EventCreate(BaseModel):
 
 
 class EventUpdate(BaseModel):
-    start_time: datetime | None = None
-    end_time: datetime | None = None
+    start_time: LocalDatetime | None = None
+    end_time: LocalDatetime | None = None
 
     @model_validator(mode="after")
     def check_range(self):

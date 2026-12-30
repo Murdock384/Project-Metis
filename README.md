@@ -33,6 +33,26 @@ The API serves at `http://127.0.0.1:8000` and you can view the swagger at `http:
 
 Configuration is read from `backend/.env` (see `Settings` in [backend/app/core/config.py](backend/app/core/config.py)). By default it uses a local SQLite database (`metis.db`).
 
+### Assistant (Gemini)
+
+The assistant turns typed or spoken requests into tasks. It needs a Gemini API key from
+[Google AI Studio](https://aistudio.google.com/apikey), which stays on the backend:
+
+```powershell
+cd backend
+Copy-Item .env.example .env   # then set GEMINI_API_KEY in .env and restart the backend
+```
+
+Messages and voice recordings are sent to Google. Calendar contents are not. Everything else
+in the app works without a key.
+
+### Tests
+
+```powershell
+cd backend
+uv run pytest   # uses a temporary database and never calls Gemini
+```
+
 To add or remove a dependency:
 
 ```powershell
@@ -51,6 +71,14 @@ npm start
 ```
 
 Then press `a`/`i`/`w` to launch on Android/iOS/web, or scan the QR code with Expo Go.
+
+On a physical phone, `localhost` is the phone itself. Start the backend with
+`uv run uvicorn app.main:app --reload --host 0.0.0.0` and tell the app your computer's LAN address:
+
+```powershell
+$env:EXPO_PUBLIC_API_HOST = "192.168.1.23"
+npm start
+```
 
 ## Development notes
 

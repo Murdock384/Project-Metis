@@ -20,6 +20,15 @@
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Metis uses the microphone so you can speak your tasks to the assistant."
+        }
+      ],
+      "expo-asset"
+    ]
   }
 }

@@ -16,6 +16,9 @@ rather than failing outright. The objective favors scheduling as many
 (especially higher-urgency) tasks as possible; among scheduled tasks it
 places more urgent ones earlier, pulls harder ones into the user's focus
 window, and mildly prefers liked categories over disliked ones.
+
+A task's deadline and earliest start are hard limits, as is the current time
+when the caller passes `now`. Its preferred time of day is a soft bonus.
 """
 
 import math
@@ -31,6 +34,12 @@ SOLVER_TIME_LIMIT_SECONDS = 5.0
 URGENCY_WEIGHT = 1000
 FOCUS_WEIGHT = 20
 CATEGORY_WEIGHT = 50
+# Large enough to wait for the right part of the day, or for tomorrow's, even
+# though urgent tasks are otherwise pulled earlier.
+PREFERRED_TIME_WEIGHT = 400
+
+# Preferred time of day -> (first hour, end hour) a task should start in.
+TIME_OF_DAY_HOURS = {"morning": (0, 12), "afternoon": (12, 17), "evening": (17, 24)}
 
 
 @dataclass
@@ -60,6 +69,9 @@ class SchedulableTask:
     difficulty: int
     estimated_minutes: int
     category: str | None = None
+    deadline: datetime | None = None
+    earliest_start: datetime | None = None
+    preferred_time: str | None = None
 
 
 @dataclass
@@ -96,23 +108,77 @@ class _Horizon:
         minutes_from_midnight = self.work_start_hour * 60 + slot_in_day * self.slot_minutes
         return _combine(day, minutes_from_midnight)
 
-    def datetime_to_slot_clamped(self, dt: datetime) -> int | None:
-        """Best-effort conversion of a real datetime into a slot index.
-
-        Returns None if the datetime falls outside working hours/horizon
-        (those busy blocks simply can't conflict with anything we schedule
-        inside working hours, so they're safely ignored).
-        """
+    def _slot_position(self, dt: datetime) -> tuple[int, float]:
+        """The day a datetime falls on, plus its position within that day's
+        working hours in (possibly fractional) slots, clamped to the day."""
         day_index = (dt.date() - self.anchor_date).days
-        if day_index < 0 or day_index >= self.horizon_days:
-            return None
-        minutes_from_midnight = dt.hour * 60 + dt.minute
-        work_start_minutes = self.work_start_hour * 60
-        work_end_minutes = self.work_end_hour * 60
-        if minutes_from_midnight < work_start_minutes or minutes_from_midnight >= work_end_minutes:
-            return None
-        slot_in_day = (minutes_from_midnight - work_start_minutes) // self.slot_minutes
+        minutes = dt.hour * 60 + dt.minute + dt.second / 60 + dt.microsecond / 60_000_000
+        position = (minutes - self.work_start_hour * 60) / self.slot_minutes
+        return day_index, min(max(position, 0), self.slots_per_day)
+
+    def first_slot_from(self, dt: datetime) -> int:
+        """First slot starting at or after `dt`. Can be `total_slots` or more
+        when `dt` is past the horizon."""
+        day_index, position = self._slot_position(dt)
+        if day_index < 0:
+            return 0
+        return day_index * self.slots_per_day + math.ceil(position)
+
+    def last_slot_until(self, dt: datetime) -> int:
+        """Last slot starting at or before `dt`; -1 when there is none."""
+        day_index, position = self._slot_position(dt)
+        if day_index < 0:
+            return -1
+        if day_index >= self.horizon_days:
+            return self.total_slots - 1
+        day_start = _combine(dt.date(), self.work_start_hour * 60)
+        if dt < day_start:
+            return day_index * self.slots_per_day - 1
+        slot_in_day = min(math.floor(position), self.slots_per_day - 1)
         return day_index * self.slots_per_day + slot_in_day
+
+    def busy_slot_ranges(self, busy_blocks: list[BusyBlock]) -> list[tuple[int, int]]:
+        """Working-hours slots taken by existing events, as merged half-open
+        ranges.
+
+        Each event is clipped to every working day it touches, so one that
+        starts before or ends after working hours still blocks the part
+        inside them. Ranges are merged because two fixed intervals that
+        overlap would make `AddNoOverlap` infeasible and fail the whole solve.
+        """
+        ranges: list[tuple[int, int]] = []
+        for day_index in range(self.horizon_days):
+            day = self.anchor_date + timedelta(days=day_index)
+            day_start = _combine(day, self.work_start_hour * 60)
+            day_end = _combine(day, self.work_end_hour * 60)
+            offset = day_index * self.slots_per_day
+            for busy in busy_blocks:
+                overlap_start = max(busy.start_time, day_start)
+                overlap_end = min(busy.end_time, day_end)
+                if overlap_end <= overlap_start:
+                    continue
+                first = (overlap_start - day_start).total_seconds() / 60 / self.slot_minutes
+                last = (overlap_end - day_start).total_seconds() / 60 / self.slot_minutes
+                end_slot = min(math.ceil(last), self.slots_per_day)
+                if end_slot > math.floor(first):
+                    ranges.append((offset + math.floor(first), offset + end_slot))
+
+        merged: list[tuple[int, int]] = []
+        for start, end in sorted(ranges):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        return merged
+
+    def time_of_day_slots(self, preferred_time: str | None) -> tuple[int, int] | None:
+        """In-day slot window for a preferred time, or None when there is no
+        preference or it lies outside working hours."""
+        hours = TIME_OF_DAY_HOURS.get(preferred_time or "")
+        if hours is None:
+            return None
+        start, end = (self._hour_to_slot_in_day(hour) for hour in hours)
+        return (start, end) if end > start else None
 
     def busy_minutes_by_day(self, busy_blocks: list[BusyBlock]) -> dict[int, int]:
         """Working-hours minutes each day already consumed by existing events,
@@ -145,16 +211,23 @@ def schedule_pending_tasks(
     busy_blocks: list[BusyBlock],
     prefs: SchedulerPreferences | None = None,
     anchor_date: date | None = None,
+    now: datetime | None = None,
 ) -> list[ScheduleResult]:
     """Assign start/end times to as many `tasks` as possible within the
     user's working-hours horizon, without overlapping each other or
     `busy_blocks`, and respecting their break and daily workload preferences.
+
+    Nothing is placed before `now`. It defaults to the current time, except
+    when only `anchor_date` is given: benchmarks use that to plan a whole
+    fixed day regardless of the real clock.
     """
     if not tasks:
         return []
 
     prefs = prefs or SchedulerPreferences()
-    anchor_date = anchor_date or date.today()
+    if now is None and anchor_date is None:
+        now = datetime.now()
+    anchor_date = anchor_date or now.date()
     horizon = _Horizon(anchor_date, prefs)
 
     if horizon.slots_per_day <= 0:
@@ -174,8 +247,8 @@ def schedule_pending_tasks(
     model = cp_model.CpModel()
     intervals: list[cp_model.IntervalVar] = []
 
-    # task_id -> (is_scheduled, effective_start, in_focus) for objective +
-    # result extraction; None marks a task that can't fit at all.
+    # task_id -> (is_scheduled, effective_start, in_focus, in_preferred) for
+    # objective + result extraction; None marks a task that can't fit at all.
     task_vars: dict[int, tuple] = {}
     # day index -> list of (minutes, bool) contributions toward the daily cap
     daily_load: dict[int, list[tuple[int, cp_model.IntVar]]] = {
@@ -191,11 +264,23 @@ def schedule_pending_tasks(
             task_vars[task.id] = None
             continue
 
+        first_slot = max(
+            (horizon.first_slot_from(limit) for limit in (now, task.earliest_start) if limit),
+            default=0,
+        )
+        last_slot = horizon.total_slots - duration_slots
+        if task.deadline is not None:
+            latest_start = task.deadline - timedelta(minutes=task.estimated_minutes)
+            last_slot = min(last_slot, horizon.last_slot_until(latest_start))
+        if first_slot > last_slot:
+            task_vars[task.id] = None
+            continue
+
         day_var = model.NewIntVar(0, horizon.horizon_days - 1, f"day_{task.id}")
         slot_in_day_var = model.NewIntVar(
             0, horizon.slots_per_day - duration_slots, f"slot_in_day_{task.id}"
         )
-        start_var = model.NewIntVar(0, horizon.total_slots - duration_slots, f"start_{task.id}")
+        start_var = model.NewIntVar(first_slot, last_slot, f"start_{task.id}")
         model.Add(start_var == day_var * horizon.slots_per_day + slot_in_day_var)
 
         end_var = model.NewIntVar(0, horizon.total_slots, f"end_{task.id}")
@@ -237,6 +322,14 @@ def schedule_pending_tasks(
             model.Add(slot_in_day_var < horizon.focus_end_slot).OnlyEnforceIf(in_focus)
             model.AddImplication(in_focus, is_scheduled)
 
+        in_preferred = None
+        preferred_window = horizon.time_of_day_slots(task.preferred_time)
+        if preferred_window is not None:
+            in_preferred = model.NewBoolVar(f"in_preferred_{task.id}")
+            model.Add(slot_in_day_var >= preferred_window[0]).OnlyEnforceIf(in_preferred)
+            model.Add(slot_in_day_var < preferred_window[1]).OnlyEnforceIf(in_preferred)
+            model.AddImplication(in_preferred, is_scheduled)
+
         if cap_is_binding:
             for day_index in range(horizon.horizon_days):
                 on_day = model.NewBoolVar(f"on_day_{task.id}_{day_index}")
@@ -248,19 +341,10 @@ def schedule_pending_tasks(
                 model.AddBoolOr([on_day.Not(), is_scheduled.Not()]).OnlyEnforceIf(counts.Not())
                 daily_load[day_index].append((task.estimated_minutes, counts))
 
-        task_vars[task.id] = (is_scheduled, effective_start, in_focus)
+        task_vars[task.id] = (is_scheduled, effective_start, in_focus, in_preferred)
 
     # Fixed busy intervals from events already in our own DB.
-    for i, busy in enumerate(busy_blocks):
-        start_slot = horizon.datetime_to_slot_clamped(busy.start_time)
-        # `end_time` is exclusive; if it lands exactly on a slot boundary
-        # that's fine, otherwise round up so we never under-block.
-        end_slot = horizon.datetime_to_slot_clamped(busy.end_time - timedelta(minutes=1))
-        if start_slot is None or end_slot is None:
-            continue
-        end_slot += 1
-        if end_slot <= start_slot:
-            continue
+    for i, (start_slot, end_slot) in enumerate(horizon.busy_slot_ranges(busy_blocks)):
         fixed_interval = model.NewIntervalVar(
             start_slot, end_slot - start_slot, end_slot, f"busy_{i}"
         )
@@ -284,12 +368,14 @@ def schedule_pending_tasks(
         entry = task_vars[task.id]
         if entry is None:
             continue
-        is_scheduled, effective_start, in_focus = entry
+        is_scheduled, effective_start, in_focus, in_preferred = entry
         objective_terms.append(task.urgency * URGENCY_WEIGHT * is_scheduled)
         objective_terms.append(-task.urgency * effective_start)
 
         if in_focus is not None:
             objective_terms.append(task.difficulty * FOCUS_WEIGHT * in_focus)
+        if in_preferred is not None:
+            objective_terms.append(PREFERRED_TIME_WEIGHT * in_preferred)
 
         category = (task.category or "").strip().lower()
         if category and category in preferred:
@@ -313,8 +399,7 @@ def schedule_pending_tasks(
         if entry is None or not solver.Value(entry[0]):
             results.append(ScheduleResult(task_id=task.id, scheduled=False))
             continue
-        _, effective_start, _ = entry
-        start_slot = solver.Value(effective_start)
+        start_slot = solver.Value(entry[1])
         start_dt = horizon.slot_to_datetime(start_slot)
         end_dt = start_dt + timedelta(minutes=task.estimated_minutes)
         results.append(
