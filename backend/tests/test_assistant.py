@@ -43,14 +43,19 @@ class FakeGemini:
     def __init__(self):
         self.answer = {}
         self.error = None
+        self.busy = 0
         self.calls = []
 
-    def __call__(self, api_key):
+    def __call__(self, api_key, http_options):
+        assert http_options.retry_options.attempts == 1
         self.interactions = self
         return self
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
+        if self.busy:
+            self.busy -= 1
+            raise ApiError("overloaded", 503)
         if self.error is not None:
             raise self.error
         text = self.answer if isinstance(self.answer, str) else json.dumps(self.answer)
@@ -222,6 +227,20 @@ class APITimeoutError(Exception):
 def test_gemini_failures(client, gemini, error, status):
     gemini.error = error
     assert plan(client, "things").status_code == status
+
+
+@pytest.mark.parametrize("busy, status, calls", [(2, 200, 3), (3, 503, 3)])
+def test_overload_is_retried_briefly(client, gemini, monkeypatch, busy, status, calls):
+    waits = []
+    monkeypatch.setattr(gemini_service.clock, "sleep", waits.append)
+    gemini.says(model_task())
+    gemini.busy = busy
+    response = plan(client, "things")
+    assert response.status_code == status
+    assert len(gemini.calls) == calls
+    assert waits == [1.0, 2.0]
+    if status == 503:
+        assert "busy" in response.json()["detail"]
 
 
 def test_out_of_credit_points_to_billing(client, gemini):

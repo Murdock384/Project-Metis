@@ -24,6 +24,9 @@ const HISTORY_TURNS = 10;
 function useAssistantState() {
   const refresh = useRefresh();
   const [messages, setMessages] = useState<ChatTurn[]>([]);
+  /** Turns before this led to drafts that were since saved or discarded. The
+   *  model doesn't get them, because it may propose those tasks again. */
+  const [settledTurns, setSettledTurns] = useState(0);
   const [drafts, setDrafts] = useState<PlannedDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** Start of the first task just saved, or now if none got a time. */
@@ -32,12 +35,19 @@ function useAssistantState() {
   const say = (...turns: ChatTurn[]) =>
     setMessages((current) => [...current, ...turns]);
 
+  /** Ends the current plan with a closing message. */
+  const settle = (text: string) => {
+    say({ role: "assistant", text });
+    setSettledTurns(messages.length + 1);
+    setDrafts([]);
+  };
+
   const plan = useMutation({
     mutationFn: (prompt: Prompt) =>
       planTasks({
         message: prompt.text,
         audioUri: prompt.audioUri,
-        history: messages.slice(-HISTORY_TURNS),
+        history: messages.slice(settledTurns).slice(-HISTORY_TURNS),
         drafts,
       }),
     onMutate: () => {
@@ -72,8 +82,7 @@ function useAssistantState() {
       if (pending.length) {
         parts.push(`Saved ${pending.length} as unscheduled.`);
       }
-      say({ role: "assistant", text: parts.join(" ") });
-      setDrafts([]);
+      settle(parts.join(" "));
       const starts = events.map((event) => event.start_time).sort();
       setSavedDate(starts[0] ?? toLocalIso(new Date()));
     },
@@ -116,9 +125,8 @@ function useAssistantState() {
     removeDraft: (id: string) => replan(drafts.filter((item) => item.id !== id)),
     confirm: () => confirm.mutate(),
     discard: () => {
-      setDrafts([]);
       setError(null);
-      say({ role: "assistant", text: "Okay, I've discarded those drafts." });
+      settle("Okay, I've discarded those drafts.");
     },
   };
 }

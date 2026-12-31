@@ -7,11 +7,13 @@ tasks and never sees the calendar; that is the solver's job.
 import base64
 import json
 import logging
+import time as clock
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 
 from google import genai
+from google.genai import types
 
 from app.core.config import settings
 from app.core.time import to_local
@@ -42,6 +44,8 @@ GUESSABLE_FIELDS = [
     "preferred_time",
 ]
 HISTORY_TURNS = 10
+# Seconds to wait before each new attempt when Gemini is overloaded.
+BUSY_RETRY_DELAYS = (1.0, 2.0)
 
 _NULLABLE_DATETIME = {
     "type": ["string", "null"],
@@ -117,7 +121,7 @@ Fill in the times like this:
 - fixed_start: only when the user gives an exact start time, such as "dentist
   at 3pm". Never choose one yourself.
 - deadline: when the task must be finished. "By Friday" with no time means
-  Friday at 23:59.
+  Friday at 23:59. "Before Friday" excludes Friday itself, so use Friday at 00:00.
 - earliest_start: when the task can't begin before a moment. For "on Tuesday"
   with no time, set earliest_start to Tuesday 00:00 and deadline to Tuesday 23:59.
 - preferred_time: a loose part of the day, such as "in the morning"; else "any".
@@ -200,8 +204,14 @@ def _generate(parts: list[dict]) -> str:
             503, "The assistant isn't set up yet. Add GEMINI_API_KEY to backend/.env."
         )
     try:
-        client = genai.Client(api_key=settings.gemini_api_key)
-        interaction = client.interactions.create(
+        # The SDK's own retries obey Google's Retry-After, which leaves the user
+        # waiting 30 silent seconds, so they are off and _create retries instead.
+        client = genai.Client(
+            api_key=settings.gemini_api_key,
+            http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+        )
+        interaction = _create(
+            client,
             model=settings.gemini_model,
             input=parts,
             system_instruction=SYSTEM_INSTRUCTION,
@@ -223,10 +233,25 @@ def _generate(parts: list[dict]) -> str:
     return text
 
 
+def _create(client: genai.Client, **request):
+    for delay in BUSY_RETRY_DELAYS:
+        try:
+            return client.interactions.create(**request)
+        except Exception as error:
+            if _status(error) != 503:
+                raise
+            clock.sleep(delay)
+    return client.interactions.create(**request)
+
+
+def _status(error: Exception) -> int | None:
+    return getattr(error, "status_code", None) or getattr(error, "code", None)
+
+
 def _to_assistant_error(error: Exception) -> AssistantError:
     """The SDK keeps its error classes for this API in a private module, so
     this goes by status code and class name instead of importing them."""
-    status = getattr(error, "status_code", None) or getattr(error, "code", None)
+    status = _status(error)
     logger.warning("Gemini request failed: %s (status %s)", type(error).__name__, status)
 
     if isinstance(error, TimeoutError) or "Timeout" in type(error).__name__ or status in (408, 504):
@@ -241,6 +266,8 @@ def _to_assistant_error(error: Exception) -> AssistantError:
         return AssistantError(
             503, f"Gemini model '{settings.gemini_model}' isn't available. Check GEMINI_MODEL."
         )
+    if status == 503:
+        return AssistantError(503, "Gemini is busy right now. Please try again in a moment.")
     if status == 429:
         return AssistantError(429, "The Gemini usage limit was reached. Try again in a minute.")
     return AssistantError(502, "The assistant couldn't be reached. Please try again.")

@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     # The key stays on the backend; the app only talks to /assistant.
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-helium"
+    gemini_model: str = "gemini-3.5-flash-lite"
     gemini_timeout_seconds: float = 45.0
 
     class Config:
