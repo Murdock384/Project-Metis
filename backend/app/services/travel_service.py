@@ -94,8 +94,12 @@ def forget_estimates(db: Session, user_id: int) -> None:
 
 
 def sync_trips(db: Session, event: ScheduledEvent, preference: UserPreference) -> None:
-    """Puts reserved trips right around the session. The caller commits."""
-    minutes = reserve_for(event.task).minutes if event.task else 0
+    """Puts reserved trips right around a session or an appointment. The caller
+    commits."""
+    if event.task:
+        minutes = reserve_for(event.task).minutes
+    else:
+        minutes = TravelTime.reserve(event.location is not None, None, None).minutes
     delete_trips(db, event.id)
     # Without a home there is no route to ask for; the time is still kept free.
     if not minutes or preference.home_location is None or event.location is None:

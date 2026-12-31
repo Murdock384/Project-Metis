@@ -1,8 +1,10 @@
+from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.providers import get_route_providers
 from app.api.v1.endpoints.preferences import get_or_create_preference
 from app.clock import utcnow
 from app.core.config import settings
@@ -14,7 +16,8 @@ from app.models.task import Task
 from app.schemas.event import EventCreate, EventRead, EventUpdate
 from app.services.event_service import to_event_read
 from app.services.planning_service import session_status
-from app.services.travel_service import delete_trips, sync_trips, trips_of
+from app.services.transport_service import Providers
+from app.services.travel_service import delete_trips, request_exact_routes, sync_trips, trips_of
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -37,10 +40,15 @@ def list_events(
 
 
 @router.post("", response_model=EventRead, status_code=201)
-def create_event(payload: EventCreate, db: Session = Depends(get_db)):
+def create_event(
+    payload: EventCreate,
+    db: Session = Depends(get_db),
+    providers: Providers = Depends(get_route_providers),
+):
     """Add a session for an existing task, or a commitment of its own.
 
     Anything the user places by hand is pinned, so the engine won't move it.
+    With a location, trips from and to home are planned around it.
     """
     task = None
     if payload.task_id is not None:
@@ -64,13 +72,24 @@ def create_event(payload: EventCreate, db: Session = Depends(get_db)):
         pinned=entry.pinned,
     )
     db.add(event)
+    db.flush()
+    if event.location:
+        sync_trips(db, event, get_or_create_preference(db))
     db.commit()
+    if event.location:
+        # The event is saved at this point, whatever the route service answers.
+        from_thread.run(request_exact_routes, db, settings.dev_user_id, providers, utcnow())
     db.refresh(event)
     return to_event_read(event, task, utcnow())
 
 
 @router.patch("/{event_id}", response_model=EventRead)
-def update_event(event_id: int, payload: EventUpdate, db: Session = Depends(get_db)):
+def update_event(
+    event_id: int,
+    payload: EventUpdate,
+    db: Session = Depends(get_db),
+    providers: Providers = Depends(get_route_providers),
+):
     event = db.get(ScheduledEvent, event_id)
     if event is None or event.user_id != settings.dev_user_id:
         raise HTTPException(status_code=404, detail="Event not found")
@@ -92,9 +111,16 @@ def update_event(event_id: int, payload: EventUpdate, db: Session = Depends(get_
         event.pinned = outcome.pinned
     if outcome.route_is_stale:
         event.transport_schedule.status = "stale"
-    if ("start_time" in updates or "end_time" in updates) and trips_of(db, event.id):
+    has_moved_trips = ("start_time" in updates or "end_time" in updates) and bool(
+        trips_of(db, event.id)
+    )
+    if has_moved_trips:
         sync_trips(db, event, get_or_create_preference(db))
     db.commit()
+    # A session gets its route when a plan is approved. An appointment is
+    # never part of a plan.
+    if has_moved_trips and event.task is None:
+        from_thread.run(request_exact_routes, db, settings.dev_user_id, providers, utcnow())
     db.refresh(event)
     return to_event_read(event, event.task, utcnow())
 

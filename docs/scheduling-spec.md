@@ -68,6 +68,7 @@ A task with a location needs a trip there and a trip home. Metis reserves both w
 - How long to reserve, in this order: what the user entered (`travel_minutes`), one Google estimate from home including the usual margins, or 30 minutes if there is no estimate. An assumed time is marked as such.
 - The trips are part of the proposal, next to the session they belong to. If the session moves, so do they.
 - After approval, the exact route is requested for each trip. If the real trip doesn't fit in the reserved time, or there is no answer, the reserved time stays and the trip is marked `too_tight` or `estimated`.
+- An appointment the user adds by hand with a location gets the same two trips straight away, with the exact route. They follow it when it is moved.
 - Only home → activity → home, by public transport.
 
 ## Missed sessions

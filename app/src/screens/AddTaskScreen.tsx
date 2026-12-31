@@ -136,6 +136,7 @@ function TaskForm({
           await createEvent({
             title: fields.title,
             category: category || undefined,
+            location: address ? { address } : undefined,
             ...range,
           });
         } else {
@@ -161,8 +162,6 @@ function TaskForm({
     },
   });
 
-  // Trips are planned around tasks, not around appointments.
-  const canTravel = !!task || timing === "flexible";
   const submit = () => {
     const parsedMinutes = Number(minutes);
     const parsedTime = parseTime(time);
@@ -173,7 +172,7 @@ function TaskForm({
     if (timing === "fixed" && !parsedTime) {
       return setFormError("Enter the start time as HH:MM, for example 14:30.");
     }
-    if (canTravel && needsTravel && !place.trim()) {
+    if (needsTravel && !place.trim()) {
       return setFormError("Enter where this takes place, or turn off Needs travel.");
     }
     setFormError(null);
@@ -381,16 +380,12 @@ function TaskForm({
           <View style={layout.flex}>
             <AppText variant="bodyStrong">Needs travel</AppText>
             <AppText variant="caption" color={colors.textMuted}>
-              {canTravel
-                ? "Metis plans a trip there and home by public transport."
-                : "Only for tasks where Metis chooses the time."}
+              Metis plans a trip there and home by public transport.
             </AppText>
           </View>
-          {canTravel ? (
-            <Toggle label="Needs travel" value={needsTravel} onChange={setNeedsTravel} />
-          ) : null}
+          <Toggle label="Needs travel" value={needsTravel} onChange={setNeedsTravel} />
         </View>
-        {canTravel && needsTravel ? (
+        {needsTravel ? (
           <>
             <Input
               accessibilityLabel="Address"

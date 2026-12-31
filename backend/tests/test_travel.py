@@ -155,3 +155,63 @@ def test_old_estimates_are_forgotten_when_a_place_changes(client, google):
     tasks = {t["id"]: t for t in client.get(f"{API}/tasks").json()}
     assert tasks[task["id"]]["travel_minutes"] is None
     assert tasks[own["id"]]["travel_minutes"] == 10
+
+
+def appointment(client, **values):
+    return add_event(
+        client,
+        "2027-01-05T18:30:00+01:00",
+        "2027-01-05T19:00:00+01:00",
+        title="Meet Mevin",
+        **values,
+    )
+
+
+def trips_around(client, event):
+    trips = [e for e in calendar(client) if (e["trip"] or {}).get("session_id") == event["id"]]
+    return {trip["trip"]["direction"]: trip for trip in trips}
+
+
+def test_an_appointment_with_a_place_gets_real_trips(client, google):
+    meeting = appointment(client, location=GYM)
+    trips = trips_around(client, meeting)
+    # A 20 minute ride, 5 to spare on arrival and 10 to leave safely.
+    leave = parsed(meeting["start_time"]) - timedelta(minutes=35)
+    assert parsed(trips["there"]["start_time"]) == leave
+    assert trips["back"]["start_time"] == meeting["end_time"]
+    assert {trip["trip"]["status"] for trip in trips.values()} == {"planned"}
+
+    moved = {"start_time": "2027-01-05T19:00:00Z", "end_time": "2027-01-05T19:30:00Z"}
+    client.patch(f"{API}/events/{meeting['id']}", json=moved)
+    trips = trips_around(client, meeting)
+    assert parsed(trips["there"]["start_time"]) == parsed(moved["start_time"]) - timedelta(
+        minutes=35
+    )
+    assert trips["there"]["trip"]["status"] == "planned"
+
+    assert client.delete(f"{API}/events/{meeting['id']}").status_code == 204
+    assert calendar(client) == []
+
+
+def test_work_keeps_clear_of_the_trips_of_an_appointment(client, google):
+    meeting = appointment(client, location=GYM)
+    trips = trips_around(client, meeting)
+    add_task(
+        client, title="Read", estimated_minutes=60, earliest_start="2027-01-05T17:00:00+01:00"
+    )
+    (change,) = preview(client)["options"][0]["changes"]
+    after = change["after"]
+    assert parsed(after["end"]) <= parsed(trips["there"]["start_time"]) or parsed(
+        after["start"]
+    ) >= parsed(trips["back"]["end_time"])
+
+
+def test_an_appointment_is_saved_without_an_answer_from_google(client, google):
+    google.fails = True
+    trips = trips_around(client, appointment(client, location=GYM))
+    assert {trip["trip"]["status"] for trip in trips.values()} == {"estimated"}
+
+
+def test_an_appointment_without_a_home_address_has_no_trips(client, google):
+    client.patch(f"{API}/preferences", json={"home_location": None})
+    assert trips_around(client, appointment(client, location=GYM)) == {}

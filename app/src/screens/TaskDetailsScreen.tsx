@@ -282,10 +282,11 @@ export function TaskDetailsScreen({ navigation, route }: Props) {
                 ) : null,
               )}
             </>
-          ) : task?.location ? (
+          ) : event.location ? (
             <Message>
-              No trips are planned for this. Set your home address in Profile, then unschedule this
-              task and tap Optimize.
+              {task
+                ? "No trips are planned for this. Set your home address in Profile, then unschedule this task and tap Optimize."
+                : "No trips are planned for this. Set your home address in Profile, then add this appointment again."}
             </Message>
           ) : null}
 

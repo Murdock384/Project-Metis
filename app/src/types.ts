@@ -66,6 +66,7 @@ export interface ScheduledEvent {
   title: string;
   event_type: "task" | "commitment" | "transport";
   category: string | null;
+  location: Location | null;
   start_time: string;
   end_time: string;
   source: "scheduler" | "manual" | "transport";
@@ -115,6 +116,7 @@ export interface EventCreatePayload {
   task_id?: number;
   title?: string;
   category?: string;
+  location?: Location;
   start_time: string;
   end_time: string;
 }
