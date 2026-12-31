@@ -1,0 +1,27 @@
+description = "A short form due today goes before a bigger assignment due Friday"
+needs = "baseline"
+now = 2027-01-04T15:00:00
+
+[[calendar]]
+title = "Lecture"
+start = 2027-01-04T16:00:00
+end = 2027-01-04T21:00:00
+
+[[tasks]]
+title = "Assignment"
+minutes = 120
+importance = 5
+difficulty = 5
+deadline = 2027-01-08T18:00:00
+
+[[tasks]]
+title = "Submit form"
+minutes = 20
+importance = 2
+deadline = 2027-01-04T17:00:00
+
+[expect]
+fully_scheduled = ["Assignment", "Submit form"]
+
+[expect.starts_at]
+"Submit form" = 2027-01-04T15:00:00

@@ -1,0 +1,40 @@
+description = "Far too much due tomorrow: longer days stop at 8 hours of work, or 10 with the lecture, and end tomorrow"
+needs = "baseline"
+now = 2027-01-04T08:00:00
+
+[preferences]
+max_daily_minutes = 240
+
+[[calendar]]
+title = "Lecture"
+start = 2027-01-04T09:00:00
+end = 2027-01-04T14:00:00
+
+[[tasks]]
+title = "Exam revision"
+minutes = 900
+importance = 5
+splittable = true
+deadline = 2027-01-05T22:00:00
+
+[[tasks]]
+title = "Read novel"
+minutes = 600
+importance = 1
+splittable = true
+
+[expect.short_by]
+"Exam revision" = 420
+
+[options.longer_days]
+short_by = { "Exam revision" = 120 }
+longer_days = { extra_minutes = 240, until = 2027-01-05 }
+
+[options.longer_days.max_minutes_on]
+2027-01-04 = 300
+2027-01-05 = 480
+2027-01-06 = 240
+2027-01-07 = 240
+
+[options.normal_hours]
+short_by = { "Exam revision" = 420 }

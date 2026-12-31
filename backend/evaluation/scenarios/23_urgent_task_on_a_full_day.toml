@@ -1,0 +1,17 @@
+description = "A form due today is added to a full day: only the smallest session that makes room moves"
+needs = "metis"
+now = 2027-01-04T08:00:00
+tasks = [
+  { title = "Thesis", minutes = 180, importance = 5, difficulty = 5, splittable = true, max_session_minutes = 180, deadline = 2027-01-08T18:00:00 },
+  { title = "Essay", minutes = 120, importance = 3, difficulty = 3, deadline = 2027-01-08T18:00:00 },
+  { title = "Submit form", minutes = 120, importance = 5, difficulty = 2, deadline = 2027-01-04T20:00:00 },
+]
+current = [
+  { task = "Thesis", start = 2027-01-04T09:00:00, end = 2027-01-04T12:00:00 },
+  { task = "Essay", start = 2027-01-04T13:00:00, end = 2027-01-04T15:00:00 },
+]
+
+[expect]
+fully_scheduled = ["Submit form", "Essay"]
+moved = ["Essay"]
+max_minutes_on = { 2027-01-04 = 120 }

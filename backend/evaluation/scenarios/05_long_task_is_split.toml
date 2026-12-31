@@ -1,0 +1,18 @@
+description = "Six hours of thesis writing, at most two hours at a time, becomes three sessions"
+needs = "metis"
+now = 2027-01-04T08:00:00
+
+[[tasks]]
+title = "Thesis chapter"
+minutes = 360
+difficulty = 5
+splittable = true
+min_session_minutes = 60
+max_session_minutes = 120
+deadline = 2027-01-08T18:00:00
+
+[expect]
+fully_scheduled = ["Thesis chapter"]
+
+[expect.session_count]
+"Thesis chapter" = 3

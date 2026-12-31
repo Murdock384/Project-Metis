@@ -1,0 +1,28 @@
+description = "Ten small errands: all done by Wednesday, in the order they are due, without one marathon day"
+needs = "metis"
+now = 2027-01-04T09:00:00
+calendar = [
+  { title = "Dentist", start = 2027-01-05T11:00:00, end = 2027-01-05T12:00:00 },
+]
+tasks = [
+  { title = "Return parcel", minutes = 30, importance = 4, difficulty = 1, deadline = 2027-01-04T18:00:00 },
+  { title = "Book train", minutes = 15, importance = 5, difficulty = 1, deadline = 2027-01-04T20:00:00 },
+  { title = "Renew library books", minutes = 15, importance = 3, difficulty = 1, deadline = 2027-01-05T20:00:00 },
+  { title = "Email landlord", minutes = 20, importance = 3, difficulty = 1, deadline = 2027-01-06T17:00:00 },
+  { title = "Pharmacy", minutes = 30, importance = 4, difficulty = 1, deadline = 2027-01-06T20:00:00 },
+  { title = "Update CV", minutes = 60, importance = 3, difficulty = 3 },
+  { title = "Clean kitchen", minutes = 45, importance = 2, difficulty = 1 },
+  { title = "Water plants", minutes = 15, importance = 2, difficulty = 1 },
+  { title = "Fix bike", minutes = 45, importance = 1, difficulty = 2 },
+  { title = "Back up laptop", minutes = 30, importance = 2, difficulty = 1 },
+]
+
+[expect]
+fully_scheduled = ["Return parcel", "Book train", "Renew library books", "Email landlord", "Pharmacy", "Update CV", "Clean kitchen", "Water plants", "Fix bike", "Back up laptop"]
+max_minutes_per_day = 240
+
+[expect.ends_by]
+"Return parcel" = 2027-01-04T14:00:00
+"Book train" = 2027-01-04T14:00:00
+"Update CV" = 2027-01-06T22:00:00
+"Fix bike" = 2027-01-06T22:00:00

@@ -1,0 +1,33 @@
+description = "Exam week with too much to do: work longer, drop the report, or cut some revision"
+needs = "metis"
+now = 2027-01-04T08:00:00
+preferences = { max_daily_minutes = 330 }
+calendar = [
+  { title = "Exam A", start = 2027-01-06T10:00:00, end = 2027-01-06T12:00:00, is_exam = true },
+  { title = "Exam B", start = 2027-01-08T10:00:00, end = 2027-01-08T12:00:00, is_exam = true },
+]
+tasks = [
+  { title = "Revise for exam A", minutes = 600, importance = 5, difficulty = 5, splittable = true, deadline = 2027-01-06T09:00:00 },
+  { title = "Revise for exam B", minutes = 600, importance = 5, difficulty = 5, splittable = true, deadline = 2027-01-08T09:00:00 },
+  { title = "Group report", minutes = 300, importance = 3, deadline = 2027-01-07T18:00:00 },
+  { title = "Sort photos", minutes = 120, importance = 1, difficulty = 1 },
+]
+
+[expect]
+fully_scheduled = ["Revise for exam A", "Revise for exam B", "Sort photos"]
+
+[expect.not_scheduled]
+"Group report" = "no_room_before_deadline"
+
+[options.longer_days]
+never_between = { "Revise for exam B" = [2027-01-05T00:00:00, 2027-01-06T12:00:00] }
+fully_scheduled = ["Revise for exam A", "Revise for exam B", "Group report", "Sort photos"]
+longer_days = { extra_minutes = 60 }
+
+[options.protect_important]
+never_between = { "Revise for exam B" = [2027-01-05T00:00:00, 2027-01-06T12:00:00] }
+fully_scheduled = ["Revise for exam A", "Revise for exam B", "Sort photos"]
+
+[options.fit_most]
+never_between = { "Revise for exam B" = [2027-01-05T00:00:00, 2027-01-06T12:00:00] }
+fully_scheduled = ["Group report", "Sort photos"]

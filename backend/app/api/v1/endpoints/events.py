@@ -1,35 +1,28 @@
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.v1.endpoints.preferences import get_or_create_preference
+from app.clock import utcnow
 from app.core.config import settings
+from app.core.scheduling.event_rules import EventRules
+from app.core.scheduling.progress import TaskProgress
 from app.db.base import get_db
 from app.models.scheduled_event import ScheduledEvent
 from app.models.task import Task
 from app.schemas.event import EventCreate, EventRead, EventUpdate
+from app.services.event_service import to_event_read
+from app.services.planning_service import session_status
+from app.services.travel_service import delete_trips, sync_trips, trips_of
 
 router = APIRouter(prefix="/events", tags=["events"])
 
 
-def _to_event_read(event: ScheduledEvent, task: Task) -> EventRead:
-    return EventRead(
-        id=event.id,
-        task_id=event.task_id,
-        task_title=task.title,
-        category=task.category,
-        start_time=event.start_time,
-        end_time=event.end_time,
-        source=event.source,
-        calendar_event_id=event.calendar_event_id,
-    )
-
-
 @router.get("", response_model=list[EventRead])
 def list_events(
-    start: datetime | None = None,
-    end: datetime | None = None,
+    start: AwareDatetime | None = None,
+    end: AwareDatetime | None = None,
     db: Session = Depends(get_db),
 ):
     stmt = select(ScheduledEvent).where(ScheduledEvent.user_id == settings.dev_user_id)
@@ -39,44 +32,41 @@ def list_events(
         stmt = stmt.where(ScheduledEvent.start_time <= end)
     stmt = stmt.order_by(ScheduledEvent.start_time)
     events = db.scalars(stmt).all()
-    return [_to_event_read(e, e.task) for e in events]
+    now = utcnow()
+    return [to_event_read(e, e.task, now) for e in events]
 
 
 @router.post("", response_model=EventRead, status_code=201)
 def create_event(payload: EventCreate, db: Session = Depends(get_db)):
-    """Manual quick-add: either attach to an existing task, or create a
-    brand-new ad-hoc task inline."""
+    """Add a session for an existing task, or a commitment of its own.
+
+    Anything the user places by hand is pinned, so the engine won't move it.
+    """
+    task = None
     if payload.task_id is not None:
         task = db.get(Task, payload.task_id)
         if task is None or task.user_id != settings.dev_user_id:
             raise HTTPException(status_code=404, detail="Task not found")
-    else:
-        estimated_minutes = int((payload.end_time - payload.start_time).total_seconds() // 60)
-        task = Task(
-            user_id=settings.dev_user_id,
-            title=payload.title,
-            difficulty=payload.difficulty,
-            urgency=payload.urgency,
-            estimated_minutes=max(1, estimated_minutes),
-            category=payload.category,
-            status="scheduled",
-        )
-        db.add(task)
-        db.flush()
+        task.status = "scheduled"
 
+    location = payload.location.model_dump(mode="json") if payload.location else None
+    entry = EventRules.manual_entry(has_task=task is not None)
     event = ScheduledEvent(
-        task_id=task.id,
+        task_id=task.id if task else None,
         user_id=settings.dev_user_id,
+        title=task.title if task else payload.title,
+        event_type=entry.event_type,
+        category=None if task else payload.category,
+        location=location or (task.location if task else None),
         start_time=payload.start_time,
         end_time=payload.end_time,
-        source="manual",
+        source=entry.source,
+        pinned=entry.pinned,
     )
-    task.status = "scheduled"
     db.add(event)
     db.commit()
     db.refresh(event)
-    db.refresh(task)
-    return _to_event_read(event, task)
+    return to_event_read(event, task, utcnow())
 
 
 @router.patch("/{event_id}", response_model=EventRead)
@@ -85,16 +75,28 @@ def update_event(event_id: int, payload: EventUpdate, db: Session = Depends(get_
     if event is None or event.user_id != settings.dev_user_id:
         raise HTTPException(status_code=404, detail="Event not found")
 
-    updates = payload.model_dump(exclude_unset=True)
+    updates = payload.model_dump(exclude_none=True)
     for field, value in updates.items():
         setattr(event, field, value)
     if event.end_time <= event.start_time:
         raise HTTPException(status_code=422, detail="end_time must be after start_time")
 
-    event.source = "manual"
+    outcome = EventRules.edit(
+        was_moved="start_time" in updates or "end_time" in updates,
+        requested_pin=updates.get("pinned"),
+        has_route=event.transport_schedule is not None,
+    )
+    if outcome.source is not None:
+        event.source = outcome.source
+    if outcome.pinned is not None:
+        event.pinned = outcome.pinned
+    if outcome.route_is_stale:
+        event.transport_schedule.status = "stale"
+    if ("start_time" in updates or "end_time" in updates) and trips_of(db, event.id):
+        sync_trips(db, event, get_or_create_preference(db))
     db.commit()
     db.refresh(event)
-    return _to_event_read(event, event.task)
+    return to_event_read(event, event.task, utcnow())
 
 
 @router.delete("/{event_id}", status_code=204)
@@ -104,8 +106,11 @@ def delete_event(event_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Event not found")
 
     task = event.task
+    delete_trips(db, event.id)
     db.delete(event)
     if task is not None:
-        task.status = "pending"
+        now = utcnow()
+        others = [session_status(e, now) for e in task.scheduled_events if e.id != event_id]
+        task.status = TaskProgress.status_after_removing_session(task.status, others)
     db.commit()
     return None

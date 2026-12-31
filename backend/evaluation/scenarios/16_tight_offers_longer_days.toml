@@ -1,0 +1,24 @@
+description = "Ten hours due Wednesday, four-hour limit: use Wednesday too, or work one extra hour a day and finish on Tuesday"
+needs = "baseline"
+now = 2027-01-04T08:00:00
+
+[preferences]
+max_daily_minutes = 240
+
+[[tasks]]
+title = "Exam revision"
+minutes = 600
+importance = 5
+splittable = true
+deadline = 2027-01-06T22:00:00
+
+[expect]
+fully_scheduled = ["Exam revision"]
+
+[options.longer_days]
+fully_scheduled = ["Exam revision"]
+ends_by = { "Exam revision" = 2027-01-05T22:00:00 }
+longer_days = { extra_minutes = 60, until = 2027-01-05 }
+
+[options.normal_hours]
+fully_scheduled = ["Exam revision"]

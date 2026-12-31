@@ -1,0 +1,10 @@
+description = "It is already 11:24, so the first slot is 11:30, not this morning"
+needs = "baseline"
+now = 2027-01-04T11:24:00
+
+[[tasks]]
+title = "Reply to supervisor"
+minutes = 60
+
+[expect.starts_at]
+"Reply to supervisor" = 2027-01-04T11:30:00

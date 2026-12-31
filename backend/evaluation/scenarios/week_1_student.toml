@@ -1,0 +1,30 @@
+description = "Ordinary student week: everything fits, mornings go to the thesis, nothing is left to the last day"
+needs = "metis"
+now = 2027-01-04T08:00:00
+calendar = [
+  { title = "Lecture", start = 2027-01-04T10:00:00, end = 2027-01-04T13:00:00 },
+  { title = "Gym", start = 2027-01-05T18:00:00, end = 2027-01-05T19:30:00 },
+  { title = "Lecture", start = 2027-01-06T10:00:00, end = 2027-01-06T13:00:00 },
+  { title = "Lab", start = 2027-01-07T14:00:00, end = 2027-01-07T17:00:00 },
+  { title = "Gym", start = 2027-01-08T18:00:00, end = 2027-01-08T19:30:00 },
+]
+tasks = [
+  { title = "Thesis chapter", minutes = 480, importance = 5, difficulty = 5, splittable = true, min_session_minutes = 60, deadline = 2027-01-10T20:00:00 },
+  { title = "Problem set", minutes = 180, importance = 4, difficulty = 4, splittable = true, min_session_minutes = 60, deadline = 2027-01-07T14:00:00 },
+  { title = "Seminar reading", minutes = 90, importance = 3, deadline = 2027-01-06T10:00:00 },
+  { title = "Pay rent", minutes = 15, importance = 4, difficulty = 1, deadline = 2027-01-04T20:00:00 },
+  { title = "Groceries", minutes = 60, importance = 2, difficulty = 1 },
+  { title = "Laundry", minutes = 60, importance = 1, difficulty = 1 },
+]
+
+[expect]
+fully_scheduled = ["Thesis chapter", "Problem set", "Seminar reading", "Pay rent", "Groceries", "Laundry"]
+max_minutes_per_day = 300
+
+[expect.starts_between]
+"Thesis chapter" = [8, 13]
+
+[expect.ends_by]
+"Problem set" = 2027-01-06T22:00:00
+"Seminar reading" = 2027-01-05T22:00:00
+"Pay rent" = 2027-01-04T14:00:00

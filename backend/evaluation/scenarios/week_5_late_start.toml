@@ -1,0 +1,19 @@
+description = "Starting Wednesday evening with three things due soon: tight, but all of it fits"
+needs = "metis"
+now = 2027-01-06T19:30:00
+preferences = { max_daily_minutes = 360 }
+calendar = [
+  { title = "Lecture", start = 2027-01-07T09:00:00, end = 2027-01-07T13:00:00 },
+]
+tasks = [
+  { title = "Essay", minutes = 240, importance = 5, difficulty = 5, splittable = true, min_session_minutes = 45, deadline = 2027-01-08T12:00:00 },
+  { title = "Presentation slides", minutes = 120, importance = 4, difficulty = 3, deadline = 2027-01-07T16:00:00 },
+  { title = "Submit attendance form", minutes = 15, importance = 3, difficulty = 1, deadline = 2027-01-06T22:00:00 },
+]
+
+[expect]
+fully_scheduled = ["Essay", "Presentation slides", "Submit attendance form"]
+
+[expect.ends_by]
+"Submit attendance form" = 2027-01-06T20:30:00
+"Essay" = 2027-01-07T22:00:00

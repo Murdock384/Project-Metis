@@ -34,7 +34,7 @@ export function EventActionModal({
     >
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
-          <Text style={styles.title}>{event.task_title}</Text>
+          <Text style={styles.title}>{event.title}</Text>
           <Text style={styles.subtitle}>
             {formatTime(event.start_time)} - {formatTime(event.end_time)}
             {event.category ? ` - ${event.category}` : ""}

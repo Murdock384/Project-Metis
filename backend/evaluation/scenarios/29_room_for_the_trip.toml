@@ -1,0 +1,16 @@
+description = "The gym is 25 minutes away: the hour between two meetings is too short, so it goes where the trips fit too"
+needs = "baseline"
+now = 2027-01-04T16:45:00
+calendar = [
+  { title = "Lecture", start = 2027-01-04T15:00:00, end = 2027-01-04T17:00:00 },
+  { title = "Call", start = 2027-01-04T18:00:00, end = 2027-01-04T18:30:00 },
+]
+tasks = [
+  { title = "Gym", minutes = 60, importance = 3, difficulty = 1, travel_minutes = 25 },
+  { title = "Reply to emails", minutes = 30, importance = 3, difficulty = 1 },
+]
+
+[expect]
+fully_scheduled = ["Gym", "Reply to emails"]
+# 18:30 plus the trip there. Another day is fine too.
+never_between = { "Gym" = [2027-01-04T16:45:00, 2027-01-04T18:55:00] }

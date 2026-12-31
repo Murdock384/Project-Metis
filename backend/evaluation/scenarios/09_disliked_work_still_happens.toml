@@ -1,0 +1,15 @@
+description = "Disliking a category never removes the task from the plan"
+needs = "baseline"
+now = 2027-01-04T08:00:00
+
+[preferences]
+disliked_categories = ["admin"]
+
+[[tasks]]
+title = "Tax return"
+minutes = 90
+category = "admin"
+deadline = 2027-01-06T18:00:00
+
+[expect]
+fully_scheduled = ["Tax return"]

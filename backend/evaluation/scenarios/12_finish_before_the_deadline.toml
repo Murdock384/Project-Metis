@@ -1,0 +1,14 @@
+description = "Work due Friday is done well before Friday, not left to the last day"
+needs = "metis"
+now = 2027-01-04T08:00:00
+
+[[tasks]]
+title = "Prepare seminar"
+minutes = 180
+deadline = 2027-01-08T18:00:00
+
+[expect]
+fully_scheduled = ["Prepare seminar"]
+
+[expect.ends_by]
+"Prepare seminar" = 2027-01-05T22:00:00

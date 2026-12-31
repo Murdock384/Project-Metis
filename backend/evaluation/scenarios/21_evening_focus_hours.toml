@@ -1,0 +1,13 @@
+description = "Someone who focuses best from 19:00 to 22:00 still gets hard work then"
+needs = "metis"
+now = 2027-01-04T08:00:00
+preferences = { peak_focus_start_hour = 19, peak_focus_end_hour = 22 }
+
+[[tasks]]
+title = "Prove theorem"
+minutes = 120
+difficulty = 5
+deadline = 2027-01-05T22:00:00
+
+[expect.starts_between]
+"Prove theorem" = [19, 21]

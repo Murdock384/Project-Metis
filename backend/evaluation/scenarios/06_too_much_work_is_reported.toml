@@ -1,0 +1,16 @@
+description = "Ten hours due tomorrow with a four-hour daily limit: plan eight, report two"
+needs = "baseline"
+now = 2027-01-04T08:00:00
+
+[preferences]
+max_daily_minutes = 240
+
+[[tasks]]
+title = "Exam revision"
+minutes = 600
+importance = 5
+splittable = true
+deadline = 2027-01-05T22:00:00
+
+[expect.short_by]
+"Exam revision" = 120

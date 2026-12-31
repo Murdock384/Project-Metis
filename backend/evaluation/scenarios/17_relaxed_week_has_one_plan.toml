@@ -1,0 +1,14 @@
+description = "With plenty of time there is one plan and nothing to choose"
+needs = "metis"
+now = 2027-01-04T08:00:00
+
+[[tasks]]
+title = "Prepare seminar"
+minutes = 120
+deadline = 2027-01-08T18:00:00
+
+[expect.ends_by]
+"Prepare seminar" = 2027-01-07T22:00:00
+
+[options.normal_hours]
+fully_scheduled = ["Prepare seminar"]

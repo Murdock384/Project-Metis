@@ -31,7 +31,7 @@ uv run uvicorn app.main:app --reload
 
 The API serves at `http://127.0.0.1:8000` and you can view the swagger at `http://127.0.0.1:8000/docs`.
 
-Configuration is read from `backend/.env` (see `Settings` in [backend/app/core/config.py](backend/app/core/config.py)). By default it uses a local SQLite database (`metis.db`).
+Configuration is read from `backend/.env` (see `Settings` in [backend/app/core/config.py](backend/app/core/config.py)). By default it uses a local SQLite database (`metis.db`), which is created on first start and is not in git.
 
 To add or remove a dependency:
 
@@ -52,7 +52,20 @@ npm start
 
 Then press `a`/`i`/`w` to launch on Android/iOS/web, or scan the QR code with Expo Go.
 
+## Checking the scheduler
+
+```powershell
+cd backend
+uv run pytest                       # all automated tests
+uv run python -m evaluation.check   # shows each scenario as a day view, plus a scorecard
+```
+
+The scheduling rules and scenarios are described in [docs/scheduling-spec.md](docs/scheduling-spec.md).
+
 ## Development notes
 
+- If the backend says the database is older than the code, delete `backend/metis.db` and restart. There are no migrations yet, so this clears local data.
+
+- Backend code conventions (layering, static-method core logic, dependency passing, DRY) are in [Backend-Architecture/SKILL.md](Backend-Architecture/SKILL.md). Read it before changing backend code.
 - Backend dependencies are locked via `uv.lock` — commit it alongside `pyproject.toml` changes.
 - The app talks to the backend via `app/src/api` — update the base URL there if the backend isn't running on the default local address.

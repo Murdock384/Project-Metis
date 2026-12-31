@@ -1,0 +1,16 @@
+description = "At 14:00 with days to spare, hard work waits for the 09:00-12:00 focus window"
+needs = "metis"
+now = 2027-01-04T14:00:00
+
+[[tasks]]
+title = "Prove theorem"
+minutes = 120
+importance = 4
+difficulty = 5
+deadline = 2027-01-08T18:00:00
+
+[expect]
+fully_scheduled = ["Prove theorem"]
+
+[expect.starts_between]
+"Prove theorem" = [9, 12]
