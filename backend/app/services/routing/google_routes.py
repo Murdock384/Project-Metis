@@ -151,7 +151,9 @@ def _to_plan(route: dict, request: RouteCalculationRequest) -> RoutePlan:
         None,
     )
     if first_transit_index is not None:
-        leading_seconds = sum(_seconds(step.get("duration")) for step in raw_steps[:first_transit_index])
+        leading_seconds = sum(
+            _seconds(step.get("staticDuration")) for step in raw_steps[:first_transit_index]
+        )
         route_departure = steps[first_transit_index].start_time - timedelta(seconds=leading_seconds)
         route_arrival = route_departure + timedelta(seconds=duration_seconds)
     elif request.departure_time is not None:
@@ -166,7 +168,7 @@ def _to_plan(route: dict, request: RouteCalculationRequest) -> RoutePlan:
     late_minutes = max(
         0, math.ceil((route_arrival - request.requested_arrival_time).total_seconds() / 60)
     )
-    summary = _summary(steps, route_arrival, late_minutes)
+    summary = _summary(steps, late_minutes)
 
     return RoutePlan(
         plan_id=uuid4(),
@@ -197,7 +199,7 @@ def _to_step(step: dict) -> RouteStep:
     end_time = _parse_time(stop_details.get("arrivalTime"))
     start_name = (stop_details.get("departureStop") or {}).get("name")
     end_name = (stop_details.get("arrivalStop") or {}).get("name")
-    duration_minutes = max(1, math.ceil(_seconds(step.get("duration")) / 60))
+    duration_minutes = max(1, math.ceil(_seconds(step.get("staticDuration")) / 60))
 
     if travel_mode == RouteStepType.TRANSIT:
         line_name = line.get("nameShort") or line.get("name") or "public transport"
@@ -228,7 +230,8 @@ def _to_step(step: dict) -> RouteStep:
     )
 
 
-def _summary(steps: list[RouteStep], arrival: datetime, late_minutes: int) -> str:
+def _summary(steps: list[RouteStep], late_minutes: int) -> str:
+    """Without clock times: those are UTC here, and the app shows local ones."""
     transit = [step for step in steps if step.step_type == RouteStepType.TRANSIT]
     if transit:
         lines = " → ".join(
@@ -236,9 +239,9 @@ def _summary(steps: list[RouteStep], arrival: datetime, late_minutes: int) -> st
             for step in transit
             if step.transit_line
         )
-        text = f"Take {lines}; arrive around {arrival.strftime('%H:%M')}"
+        text = f"Take {lines}"
     else:
-        text = f"Arrive around {arrival.strftime('%H:%M')}"
+        text = "Walk" if all(s.step_type == RouteStepType.WALK for s in steps) else "Drive or ride"
     return f"{text} ({late_minutes} min late)" if late_minutes else text
 
 
