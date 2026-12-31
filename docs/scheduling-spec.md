@@ -50,11 +50,43 @@ Metis first plans within the user's own daily limit. If all deadline work fits a
 - With longer days, there are at most 8 hours of task work, and at most 10 hours including commitments within working hours. The start and end of the working day never move.
 - Longer days are only ever a suggestion. The saved limit doesn't change.
 
+## Changing an existing plan
+
+A new task, a new appointment or a missed session can make the plan outdated. `POST /plans/preview` handles them all:
+
+1. Everything already on the calendar stays, and only work without a place is planned, from the current time on.
+2. A session moves only if it has to: something fixed is now on top of it, it no longer fits its own deadline, or other work would otherwise be left out.
+3. As few sessions as possible move, then as few minutes as possible. A nicer time of day is never a reason to move something.
+4. Pinned sessions, commitments and sessions that have started never move.
+
+## Travel time
+
+A task with a location needs a trip there and a trip home. Metis reserves both when it chooses the time, because the exact route depends on that time.
+
+- Nothing overlaps a trip, and the user's minimum break goes around it.
+- Travel doesn't count toward the daily limit, and it may fall outside working hours. The activity itself may not.
+- How long to reserve, in this order: what the user entered (`travel_minutes`), one Google estimate from home including the usual margins, or 30 minutes if there is no estimate. An assumed time is marked as such.
+- The trips are part of the proposal, next to the session they belong to. If the session moves, so do they.
+- After approval, the exact route is requested for each trip. If the real trip doesn't fit in the reserved time, or there is no answer, the reserved time stays and the trip is marked `too_tight` or `estimated`.
+- Only home → activity → home, by public transport.
+
 ## Missed sessions
 
 - Halfway through with no response: the session needs a check-in, and a new plan is available to look at.
 - 30 minutes after the end with no response: it is recorded as missed, marked as assumed. The user can correct it.
+- Missed time doesn't count toward today's limit, so the rest of the day can still be used.
 - Completed minutes are always kept. Only the remaining work is rescheduled.
+- A session that was started but never finished off is treated the same way: 30 minutes after its end it counts as missed until the user corrects it.
+
+For one session, the user can also ask for choices. Only those that work without moving anything else are offered, and none is recommended:
+
+| Option | Meaning |
+|---|---|
+| `later_today` | All of it later today |
+| `small_start` | One shortest session right now, the rest later. Only for tasks that may be split |
+| `postpone` | All of it from tomorrow on, before the deadline |
+
+If none works, Metis makes a new plan that may move other sessions.
 
 ## The comfort score
 
@@ -67,7 +99,7 @@ A plan loses points for each part below. The score is a percentage: 100% means n
 | Late evenings | Hard work after 20:00, or after the focus hours if those end later | 4 per minute for difficulty 4, 8 for difficulty 5 |
 | Scraps | Splitting a task more | 300 per extra session, 300 more if one can't avoid being too short |
 | Crowded days | Work that takes a day beyond 4 hours, commitments included | 5 per minute |
-| Exams | Other work of medium or high difficulty close to an exam | 8 per minute two days before, 16 the day before, 32 on the day itself until it starts |
+| Exams | Other work of medium or high difficulty close to an exam | 8 per minute two days before, 24 the day before, 32 on the day itself until it starts |
 | Timing | Doing things later | 1 per minute for each day waited (2 with a deadline), plus a little for later in the day |
 
 **Exams.** The closer an exam gets, the more the time belongs to its revision, and nothing else demanding goes right before it. Revision for a later exam can start early, but steps aside until the first exam is over. Metis recognises an exam by the calendar category `exam`, and its revision by a deadline within the 24 hours before it starts. This is a strong preference, so it never costs a deadline.
@@ -76,11 +108,11 @@ The weights are our choice, not taken from research. They are in `backend/app/co
 
 The approach follows SelfPlanner (Refanidis & Yorke-Smith 2010), which adds up preferences and compares plans with the best possible score. Unlike SelfPlanner, Metis keeps deadlines and coverage strict.
 
-Not used yet: ranking rule 3 (fewest changes), which arrives with replanning, and liked or disliked categories.
+Not used yet: liked or disliked categories.
 
 ## Scenarios
 
-Scenarios 1–22 are files in `backend/evaluation/scenarios/`.
+Scenarios 1–23 and 27–29 are files in `backend/evaluation/scenarios/`. 24 and 25 are in `backend/tests/test_rescheduling.py`.
 
 | # | Situation | Must happen | Status |
 |---|---|---|---|
@@ -106,11 +138,13 @@ Scenarios 1–22 are files in `backend/evaluation/scenarios/`.
 | 20 | A 15-minute gap in the focus hours | The task stays in one piece | Passing |
 | 21 | Focus hours from 19:00 to 22:00 | Hard work goes there, late or not | Passing |
 | 22 | Exam tomorrow at noon, and another hard task | The other task waits until after the exam | Passing |
-| 23 | Urgent task added to a full day | Moves only what it must; pinned items stay | Day 3 |
-| 24 | 30 of 90 minutes done, then stopped | Exactly 60 minutes are rescheduled | Day 3 |
-| 25 | Missed session, nothing free later today | "Later today" is not offered | Day 3 |
-| 26 | Gym session moves | Its trip moves too, in the same proposal | Day 4 |
-| 27 | A dentist appointment is added on top of a planned task | The appointment stays; moving the task is proposed | Day 3 |
+| 23 | Urgent task added to a full day | Moves only what it must; pinned items stay | Passing |
+| 24 | 30 of 90 minutes done, then stopped | Exactly 60 minutes are rescheduled | Passing |
+| 25 | Missed session, nothing free later today | "Later today" is not offered | Passing |
+| 26 | Gym session moves | Its trip moves too, in the same proposal | Passing (`tests/test_travel.py`) |
+| 27 | A dentist appointment is added on top of a planned task | The appointment stays; moving the task is proposed | Passing |
+| 28 | A new task fits in the free time | Nothing moves, even for better focus hours | Passing |
+| 29 | One free hour, and the gym is 25 minutes away | The gym goes where both trips fit too | Passing |
 
 ## Sample weeks
 
@@ -131,15 +165,27 @@ Two inputs changed with the rules. Week 2's limit went from 6 to 5.5 hours, beca
 
 | Request | What it does |
 |---|---|
-| `POST /plans/preview` | Suggests a plan for all pending tasks. The calendar doesn't change, and an unanswered older suggestion expires |
+| `POST /plans/preview` | Suggests a plan for all work without a place, moving as little as possible. The calendar doesn't change, and an unanswered older suggestion expires |
 | `GET /proposals/{id}` | Shows a suggestion again |
 | `POST /proposals/{id}/approve` with `{"option_id": "..."}` | Puts that option on the calendar |
 | `POST /proposals/{id}/reject` | Turns it down |
+| `POST /events/{id}/start` | The user has started this session |
+| `POST /events/{id}/check-in` with `{"outcome": "done"}`, `"missed"`, or `"partial"` plus `"completed_minutes"` | Records what happened. Can be sent again to correct it |
+| `POST /events/{id}/reschedule-options` | Choices for one session, as a proposal |
+
+Events have the status `planned`, `in_progress`, `needs_check_in`, `completed`, `partial` or `missed`. `outcome_source` is `assumed` when Metis filled in `missed` itself.
 
 - Every option is checked against the hard rules before it is saved or shown. The check is separate from the scheduler. If a rule is broken, nothing is suggested, the problem is logged, and the request fails with 500.
-- A suggestion can be answered once. It is refused with 409 if the tasks, calendar or preferences have changed since, or if its first session should already have started. Ask for a new preview then.
+- A suggestion can be answered once. It is refused with 409 if the tasks, calendar or preferences have changed since, or if its first session should have started more than 10 minutes ago. Ask for a new preview then.
 - Deadlines are `on_track`, `tight` (needs the day it is due) or `wont_fit`, with the missing or spare minutes.
 - `recommended` is true only when there is one option.
+
+## Trying it out by hand
+
+With `DEV_TOOLS=true` in `backend/.env`, two extra requests are available. Never turn this on for real users.
+
+- `POST /dev/seed/missed_session` replaces **all** your tasks and events with a sample week and moves the clock to it. Any file name in `backend/evaluation/scenarios/` works.
+- `POST /dev/clock` with `{"now": "2027-01-04T21:00:00+01:00"}` jumps to another moment. `{"now": null}` goes back to the real time.
 
 ## Proposal format for the app
 
@@ -166,4 +212,6 @@ Each option lists only what changes. Anything not listed stays where it is. All 
 }
 ```
 
-Change types: `added`, `moved`, `resized`, `removed`. Previews only use `added` until rescheduling arrives on Day 3. `longer_days`, when set, looks like `{"extra_minutes_per_day": 60, "until": "2027-01-07"}`.
+`trips` on a change holds the trip `there` and `back` around the new place, with `source` `user`, `google` (an estimate) or `assumed`. It is empty for tasks without a location.
+
+Change types: `added`, `moved`, `resized`, `removed`. `longer_days`, when set, looks like `{"extra_minutes_per_day": 60, "until": "2027-01-07"}`.

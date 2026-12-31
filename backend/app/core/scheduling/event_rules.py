@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 
 EXAM_CATEGORY = "exam"
 
@@ -27,6 +28,13 @@ class EventRules:
     @staticmethod
     def is_exam(category: str | None) -> bool:
         return category is not None and category.strip().lower() == EXAM_CATEGORY
+
+    @staticmethod
+    def is_flexible(
+        event_type: str, pinned: bool, status: str, start: datetime, now: datetime
+    ) -> bool:
+        """Whether Metis may suggest moving it."""
+        return event_type == "task" and not pinned and status == "planned" and start >= now
 
     @staticmethod
     def manual_entry(has_task: bool) -> ManualEntry:

@@ -1,0 +1,21 @@
+description = "The morning's thesis session was missed. It is 14:00, and the rest of the plan should stay"
+needs = "metis"
+now = 2027-01-04T14:00:00
+calendar = [
+  { title = "Gym with Mevin", start = 2027-01-04T17:00:00, end = 2027-01-04T18:30:00 },
+]
+tasks = [
+  { title = "Thesis", minutes = 240, importance = 5, difficulty = 5, splittable = true, min_session_minutes = 60, deadline = 2027-01-06T18:00:00 },
+  { title = "Statistics homework", minutes = 90, importance = 4, difficulty = 4, deadline = 2027-01-07T20:00:00 },
+  { title = "Groceries", minutes = 45, importance = 3, difficulty = 1 },
+]
+current = [
+  { task = "Thesis", start = 2027-01-04T09:00:00, end = 2027-01-04T11:00:00 },
+  { task = "Groceries", start = 2027-01-04T15:00:00, end = 2027-01-04T15:45:00 },
+  { task = "Thesis", start = 2027-01-05T09:00:00, end = 2027-01-05T11:00:00 },
+  { task = "Statistics homework", start = 2027-01-05T11:00:00, end = 2027-01-05T12:30:00 },
+]
+
+[expect]
+fully_scheduled = ["Thesis"]
+moved = []

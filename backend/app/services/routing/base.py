@@ -19,10 +19,6 @@ class ProviderConfigurationError(RouteProviderError):
     """The provider is enabled in code but lacks required configuration."""
 
 
-class ProviderNotImplementedError(RouteProviderError):
-    """A known provider has deliberately not been integrated yet."""
-
-
 class RouteCalculationRequest(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 

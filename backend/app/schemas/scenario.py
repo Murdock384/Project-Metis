@@ -6,10 +6,11 @@ Extra fields are forbidden because a misspelt key would silently weaken a scenar
 
 from datetime import date, datetime
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, NaiveDatetime
 
-from app.core.scheduling.types import OptionKind
+from app.core.scheduling.types import OptionKind, PlanPreferences
 
 
 class ScenarioPreferences(BaseModel):
@@ -41,6 +42,7 @@ class ScenarioTask(BaseModel):
     min_session_minutes: int = 30
     max_session_minutes: int = 120
     category: str | None = None
+    travel_minutes: int = 0
 
 
 class ScenarioBlock(BaseModel):
@@ -52,6 +54,17 @@ class ScenarioBlock(BaseModel):
     # For task sessions already on the calendar.
     counts_toward_limit: bool = False
     is_exam: bool = False
+
+
+class ScenarioSession(BaseModel):
+    """A session already planned for one of the tasks. It counts as missed if it
+    ended before `now`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    task: str
+    start: NaiveDatetime
+    end: NaiveDatetime
 
 
 class ScenarioLongerDays(BaseModel):
@@ -77,6 +90,8 @@ class ScenarioExpectations(BaseModel):
     ends_by: dict[str, datetime] = {}
     # No work on the task between these moments.
     never_between: dict[str, tuple[datetime, datetime]] = {}
+    # Exactly these tasks have a planned session that changes.
+    moved: list[str] | None = None
     longer_days: ScenarioLongerDays | None = None
 
 
@@ -90,7 +105,13 @@ class ScenarioFile(BaseModel):
     preferences: ScenarioPreferences = ScenarioPreferences()
     tasks: list[ScenarioTask]
     calendar: list[ScenarioBlock] = []
+    # Flexible sessions that Metis planned earlier.
+    current: list[ScenarioSession] = []
     # For the plan that keeps to the user's limit and protects important work.
     expect: ScenarioExpectations
     # If given, exactly these options must be offered, in this order.
     options: dict[OptionKind, ScenarioExpectations] = {}
+
+    @property
+    def tz(self) -> ZoneInfo:
+        return ZoneInfo(self.preferences.timezone or PlanPreferences().timezone)

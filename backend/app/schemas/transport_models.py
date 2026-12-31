@@ -12,7 +12,6 @@ from app.schemas.location import LocationInput
 
 class TransportProvider(StrEnum):
     GOOGLE = "google"
-    JAKDOJADE = "jakdojade"
 
 
 class TravelMode(StrEnum):
@@ -99,6 +98,8 @@ class RoutePlan(BaseModel):
 class TransportEventResponse(BaseModel):
     scheduled_event: EventRead
     route_plan: RoutePlan
+    # planned, stale, estimated or too_tight
+    status: str
 
 
 class TransportRefreshRequest(BaseModel):

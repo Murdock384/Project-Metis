@@ -12,12 +12,18 @@ from pydantic import BaseModel, ConfigDict, NonNegativeInt
 
 from app.core.scheduling.deadlines import Deadlines
 from app.core.scheduling.timeline import Timeline, WorkDay
-from app.core.scheduling.types import Plan, PlannedSession, PlanPreferences, PlanRequest, PlanTask
+from app.core.scheduling.types import (
+    Plan,
+    PlannedSession,
+    PlanPreferences,
+    PlanRequest,
+    PlanTask,
+)
 
 COMFORTABLE_MINUTES = 4 * 60
 LATE_EVENING_HOUR = 20
 # How much an exam matters to other work, by days still to go.
-EXAM_PRESSURE = {0: 4, 1: 2, 2: 1}
+EXAM_PRESSURE = {0: 4, 1: 3, 2: 1}
 # Revision is due within this time before its exam.
 REVISION_DUE = timedelta(hours=24)
 AVERAGE_DIFFICULTY = 3

@@ -45,7 +45,7 @@ class PlanValidator:
                 continue
             problems += PlanValidator._check_session_time(request, task, session)
             problems += PlanValidator._check_fixed_blocks(request, task, session)
-        problems += PlanValidator._check_gaps(request.preferences, plan.sessions)
+        problems += PlanValidator._check_gaps(request, plan.sessions)
         problems += PlanValidator._check_daily_limit(request, plan.sessions)
         for task in request.tasks:
             problems += PlanValidator._check_task_total(task, plan)
@@ -80,7 +80,7 @@ class PlanValidator:
 
         broken = {
             "duration": session.end <= session.start,
-            "past": session.start < request.now,
+            "past": session.start - task.travel < request.now,
             "horizon": start.date() > last_day,
             "work_hours": start_minute < prefs.work_start_hour * 60
             or end_minute > prefs.work_end_hour * 60,
@@ -99,10 +99,13 @@ class PlanValidator:
     def _check_fixed_blocks(
         request: PlanRequest, task: PlanTask, session: PlannedSession
     ) -> list[Violation]:
-        gap = request.preferences.min_break
         name = PlanValidator._name(task, session, request.preferences)
         problems = []
         for block in request.fixed:
+            gap = request.preferences.min_break
+            if block.task_id == task.id:
+                gap = max(gap, timedelta(minutes=SAME_TASK_GAP_MINUTES))
+            gap += task.travel + timedelta(minutes=block.travel_minutes)
             if session.start < block.end and block.start < session.end:
                 problems.append(Violation("overlap", f"{name} overlaps '{block.title}'"))
             elif session.start < block.end + gap and block.start < session.end + gap:
@@ -111,15 +114,18 @@ class PlanValidator:
 
     @staticmethod
     def _check_gaps(
-        prefs: PlanPreferences, sessions: tuple[PlannedSession, ...]
+        request: PlanRequest, sessions: tuple[PlannedSession, ...]
     ) -> list[Violation]:
         ordered = sorted(sessions, key=lambda s: s.start)
+        travel = {task.id: task.travel for task in request.tasks}
         problems = []
         for index, first in enumerate(ordered):
             for second in ordered[index + 1 :]:
-                gap = prefs.min_break
+                gap = request.preferences.min_break
                 if first.task_id == second.task_id:
                     gap = max(gap, timedelta(minutes=SAME_TASK_GAP_MINUTES))
+                gap += travel.get(first.task_id, timedelta())
+                gap += travel.get(second.task_id, timedelta())
                 if second.start >= first.end + gap:
                     continue
                 rule = "overlap" if second.start < first.end else "break"

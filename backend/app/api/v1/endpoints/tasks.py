@@ -11,13 +11,15 @@ from app.schemas.event import ScheduleRunResult
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate, coherence_error
 from app.services.event_service import to_event_read
 from app.services.planning_service import schedule_pending_tasks
+from app.services.travel_service import delete_trips
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
 
 @router.post("", response_model=TaskRead, status_code=201)
 def create_task(payload: TaskCreate, db: Session = Depends(get_db)):
-    task = Task(user_id=settings.dev_user_id, **payload.model_dump())
+    source = None if payload.travel_minutes is None else "user"
+    task = Task(user_id=settings.dev_user_id, travel_source=source, **payload.model_dump())
     db.add(task)
     db.commit()
     db.refresh(task)
@@ -45,6 +47,11 @@ def update_task(task_id: int, payload: TaskUpdate, db: Session = Depends(get_db)
     if error is not None:
         raise HTTPException(status_code=422, detail=error)
 
+    if "travel_minutes" in updates:
+        task.travel_source = None if updates["travel_minutes"] is None else "user"
+    elif "location" in updates and task.travel_source == "google":
+        # The estimate was for the old place.
+        task.travel_minutes = task.travel_source = None
     for field, value in updates.items():
         setattr(task, field, value)
     db.commit()
@@ -57,6 +64,8 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
     task = db.get(Task, task_id)
     if task is None or task.user_id != settings.dev_user_id:
         raise HTTPException(status_code=404, detail="Task not found")
+    for event in task.scheduled_events:
+        delete_trips(db, event.id)
     db.delete(task)
     db.commit()
     return None
@@ -65,11 +74,12 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 @router.post("/schedule", response_model=ScheduleRunResult)
 def run_scheduler(db: Session = Depends(get_db)):
     """Schedule all pending tasks for the dev user around the existing calendar."""
+    now = utcnow()
     events, scheduled_count, skipped_count = schedule_pending_tasks(
-        db, settings.dev_user_id, get_or_create_preference(db), utcnow()
+        db, settings.dev_user_id, get_or_create_preference(db), now
     )
     return ScheduleRunResult(
         scheduled_count=scheduled_count,
         skipped_count=skipped_count,
-        events=[to_event_read(event, event.task) for event in events],
+        events=[to_event_read(event, event.task, now) for event in events],
     )

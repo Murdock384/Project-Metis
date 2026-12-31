@@ -1,9 +1,14 @@
+from datetime import datetime
+
 from app.models.scheduled_event import ScheduledEvent
 from app.models.task import Task
 from app.schemas.event import EventRead
+from app.services.planning_service import session_status
 
 
-def to_event_read(event: ScheduledEvent, task: Task | None = None) -> EventRead:
+def to_event_read(event: ScheduledEvent, task: Task | None, now: datetime) -> EventRead:
+    status = session_status(event, now)
+    was_assumed = status == "missed" and event.status != "missed"
     return EventRead(
         id=event.id,
         task_id=event.task_id,
@@ -16,8 +21,8 @@ def to_event_read(event: ScheduledEvent, task: Task | None = None) -> EventRead:
         end_time=event.end_time,
         source=event.source,
         pinned=event.pinned,
-        status=event.status,
+        status=status,
         completed_minutes=event.completed_minutes,
-        outcome_source=event.outcome_source,
+        outcome_source="assumed" if was_assumed else event.outcome_source,
         calendar_event_id=event.calendar_event_id,
     )

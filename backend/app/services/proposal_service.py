@@ -1,19 +1,23 @@
 """Saves suggested plans and applies the one the user approves."""
 
-import hashlib
-import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.scheduling.deadline_report import DeadlineReport
+from app.core.scheduling.plan_diff import PlanDiff
 from app.core.scheduling.plan_options import PlanOptions
 from app.core.scheduling.plan_score import PlanScorer
-from app.core.scheduling.types import PlannedSession, PlanOption, PlanRequest
+from app.core.scheduling.progress import SessionState
+from app.core.scheduling.rescheduler import Rescheduler
+from app.core.scheduling.types import CurrentSession, PlannedSession, PlanOption, PlanRequest
 from app.core.scheduling.validator import PlanValidator
+from app.core.transport.travel_time import Reserve
 from app.models.proposal import Proposal
+from app.models.scheduled_event import ScheduledEvent
+from app.models.task import Task
 from app.models.user_preference import UserPreference
 from app.schemas.proposal import (
     ProposalOption,
@@ -22,9 +26,16 @@ from app.schemas.proposal import (
     ProposedDeadline,
     ProposedLeftover,
     ProposedLongerDays,
+    ProposedTrip,
     TimeSpan,
 )
-from app.services.planning_service import load_plan_request, save_sessions
+from app.services.planning_service import (
+    add_session,
+    load_calendar,
+    refresh_task_status,
+    reserve_for,
+)
+from app.services.travel_service import delete_trips, sync_trips
 
 logger = logging.getLogger(__name__)
 
@@ -45,18 +56,31 @@ class ProposalConflictError(Exception):
     """The proposal can no longer be used."""
 
 
-def _version(request: PlanRequest) -> str:
-    """Changes whenever the tasks, calendar or preferences do. Time passing
-    alone doesn't count."""
-    content = request.model_dump(mode="json", exclude={"now", "preferences"})
-    preferences = request.preferences.model_dump(mode="json")
-    # Sets have no fixed order.
-    preferences = {k: sorted(v) if isinstance(v, list) else v for k, v in preferences.items()}
-    text = json.dumps([content, preferences], sort_keys=True)
-    return hashlib.sha256(text.encode()).hexdigest()
+def _span(times: CurrentSession | PlannedSession | None) -> TimeSpan | None:
+    return TimeSpan(start=times.start, end=times.end) if times else None
 
 
-def _to_option(request: PlanRequest, option: PlanOption, recommended: bool) -> ProposalOption:
+def _trips(times: PlannedSession | None, reserve: Reserve) -> list[ProposedTrip]:
+    if times is None or not reserve.minutes:
+        return []
+    length = timedelta(minutes=reserve.minutes)
+    return [
+        ProposedTrip(
+            direction="there", start=times.start - length, end=times.start, source=reserve.source
+        ),
+        ProposedTrip(
+            direction="back", start=times.end, end=times.end + length, source=reserve.source
+        ),
+    ]
+
+
+def _to_option(
+    db: Session,
+    request: PlanRequest,
+    released: tuple[CurrentSession, ...],
+    option: PlanOption,
+    recommended: bool,
+) -> ProposalOption:
     titles = {task.id: task.title for task in request.tasks}
     longer = option.longer_days
     return ProposalOption(
@@ -64,12 +88,15 @@ def _to_option(request: PlanRequest, option: PlanOption, recommended: bool) -> P
         recommended=recommended,
         changes=[
             ProposedChange(
-                type="added",
-                task_id=session.task_id,
-                title=titles[session.task_id],
-                after=TimeSpan(start=session.start, end=session.end),
+                type=change.type,
+                event_id=change.before.event_id if change.before else None,
+                task_id=change.task_id,
+                title=titles[change.task_id],
+                before=_span(change.before),
+                after=_span(change.after),
+                trips=_trips(change.after, reserve_for(db.get(Task, change.task_id))),
             )
-            for session in option.plan.sessions
+            for change in PlanDiff.build(released, option.plan)
         ],
         deadlines=[
             ProposedDeadline(
@@ -112,27 +139,57 @@ def to_proposal_read(proposal: Proposal) -> ProposalRead:
 
 
 def preview_plan(
-    db: Session, user_id: int, preference: UserPreference, now: datetime
+    db: Session,
+    user_id: int,
+    preference: UserPreference,
+    now: datetime,
+    moving: int | None = None,
 ) -> Proposal:
-    """Suggests a plan for the pending tasks. The calendar stays as it is."""
-    request = load_plan_request(db, user_id, preference, now)
-    if not any(task.remaining_minutes for task in request.tasks):
+    """Suggests a plan for the work without a place. The calendar stays as it
+    is. `moving` is an event that has to go somewhere else."""
+    calendar = load_calendar(db, user_id, preference, now, moving)
+    must_move = frozenset() if moving is None else frozenset({moving})
+    replan = Rescheduler.release(calendar.request, calendar.current, must_move)
+    if not replan.request.tasks:
         raise NothingToPlanError("There are no tasks waiting to be planned")
 
-    options = PlanOptions.build(request)
+    if calendar.has_missed_work:
+        trigger = "missed_session"
+    elif calendar.current or replan.released:
+        trigger = "plan_changed"
+    else:
+        trigger = "first_plan"
+    options = PlanOptions.build(replan.request)
+    return save_proposal(
+        db, user_id, trigger, replan.request, replan.released, options, calendar.version, now
+    )
+
+
+def save_proposal(
+    db: Session,
+    user_id: int,
+    trigger: str,
+    request: PlanRequest,
+    released: tuple[CurrentSession, ...],
+    options: tuple[PlanOption, ...],
+    version: str,
+    now: datetime,
+) -> Proposal:
+    """Checks the options and stores them for the user to answer."""
     broken = PlanValidator.validate_options(request, options)
     if broken:
         logger.error("Plan refused: %s", "; ".join(problem.message for problem in broken))
         raise InvalidPlanError("The suggested plan broke a scheduling rule, so it was not saved")
-    only_one = len(options) == 1
+    # A choice about one session is always the user's, even if only one is left.
+    recommended = len(options) == 1 and trigger != "session"
     proposal = Proposal(
         user_id=user_id,
-        trigger="first_plan",
+        trigger=trigger,
         options_json=[
-            _to_option(request, option, recommended=only_one).model_dump(mode="json")
+            _to_option(db, request, released, option, recommended).model_dump(mode="json")
             for option in options
         ],
-        base_version=_version(request),
+        base_version=version,
         created_at=now,
     )
     # A newer suggestion replaces any the user hasn't answered.
@@ -173,21 +230,44 @@ def approve_proposal(
     # Claimed first, so that approving twice can't add everything twice.
     _answer(db, proposal, "approved", option_id)
     try:
-        request = load_plan_request(db, user_id, preference, now)
+        calendar = load_calendar(db, user_id, preference, now)
         starts = [change.after.start for change in option.changes if change.after]
-        if _version(request) != proposal.base_version or min(starts, default=now) < now:
+        is_late = any(not SessionState.can_still_plan(start, now) for start in starts)
+        if calendar.version != proposal.base_version or is_late:
             raise ProposalConflictError("The calendar has changed since. Ask for a new plan.")
-        sessions = [
-            PlannedSession(change.task_id, change.after.start, change.after.end)
-            for change in option.changes
-        ]
-        save_sessions(db, user_id, sessions, {entry.task_id for entry in option.unscheduled})
+        for change in option.changes:
+            _apply(db, user_id, change, preference)
+        db.flush()
+        for task_id in {change.task_id for change in option.changes}:
+            task = db.get(Task, task_id)
+            db.refresh(task, ["scheduled_events"])
+            refresh_task_status(task, now)
         db.commit()
     except Exception:
         db.rollback()
         raise
     db.refresh(proposal)
     return proposal
+
+
+def _apply(
+    db: Session, user_id: int, change: ProposedChange, preference: UserPreference
+) -> None:
+    if change.event_id is None:
+        session = PlannedSession(change.task_id, change.after.start, change.after.end)
+        event = add_session(db, user_id, session)
+        db.flush()
+        sync_trips(db, event, preference)
+        return
+    event = db.get(ScheduledEvent, change.event_id)
+    if change.after is None:
+        delete_trips(db, event.id)
+        db.delete(event)
+        return
+    event.start_time, event.end_time = change.after.start, change.after.end
+    # It may have been started before the user decided to move it.
+    event.status = "planned"
+    sync_trips(db, event, preference)
 
 
 def reject_proposal(db: Session, user_id: int, proposal_id: int) -> Proposal:

@@ -24,7 +24,12 @@ class TransportSchedule(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
 
     provider: Mapped[str] = mapped_column(String(30))
+    # planned (a real route), stale, estimated (only reserved time) or too_tight
+    # (the real route is longer than the reserved time).
     status: Mapped[str] = mapped_column(String(20), default="planned")
+    # "there" or "back" for trips Metis planned around a session. Those move
+    # with it. Empty for trips the user made.
+    direction: Mapped[str | None] = mapped_column(String(10), nullable=True)
     transport_mode: Mapped[str] = mapped_column(String(20), default="transit")
 
     origin_json: Mapped[dict] = mapped_column(JSON)

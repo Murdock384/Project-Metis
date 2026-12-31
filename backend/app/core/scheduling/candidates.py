@@ -1,5 +1,6 @@
 """Builds the places where a session could go, with the hard rules built in."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -8,6 +9,7 @@ from ortools.sat.python import cp_model
 from app.core.scheduling.timeline import Timeline, WorkDay
 from app.core.scheduling.types import (
     SAME_TASK_GAP_MINUTES,
+    CurrentSession,
     PlannedSession,
     PlanRequest,
     PlanTask,
@@ -39,12 +41,26 @@ class Candidate:
     is_short: cp_model.IntVar
 
 
+@dataclass(frozen=True)
+class KeptSession:
+    """A session already planned: the model decides whether it stays."""
+
+    session: CurrentSession
+    keep: cp_model.IntVar
+    day_index: int
+    # Minutes from the start of that day.
+    start: int
+
+
 class SessionCandidates:
     """Creates the possible sessions of each task and the rules between them."""
 
     @staticmethod
     def build(
-        model: cp_model.CpModel, request: PlanRequest, day_count: int
+        model: cp_model.CpModel,
+        request: PlanRequest,
+        day_count: int,
+        kept: Sequence[KeptSession] = (),
     ) -> list[Candidate]:
         """Sessions are only offered on the first `day_count` days."""
         days = Timeline.work_days(request)[:day_count]
@@ -53,10 +69,12 @@ class SessionCandidates:
             own = []
             for window in SessionCandidates._windows(request, task, days):
                 own += SessionCandidates._in_window(model, request, task, window)
-            SessionCandidates._limit_task(model, task, own)
+            SessionCandidates._limit_task(
+                model, task, own, [k for k in kept if k.session.task_id == task.id]
+            )
             candidates += own
-        SessionCandidates._no_overlap(model, request, candidates)
-        SessionCandidates._daily_limit(model, request, days, candidates)
+        SessionCandidates._no_overlap(model, request, candidates, kept)
+        SessionCandidates._daily_limit(model, request, days, candidates, kept)
         return candidates
 
     @staticmethod
@@ -75,9 +93,8 @@ class SessionCandidates:
 
     @staticmethod
     def _windows(request: PlanRequest, task: PlanTask, days: list[WorkDay]) -> list[Window]:
-        gap = request.preferences.min_break
-        busy = [(block.start - gap, block.end + gap) for block in request.fixed]
-        not_before = max(request.now, task.earliest_start or request.now)
+        busy = Timeline.busy_for(request, task)
+        not_before = Timeline.earliest_start(request, task)
 
         windows = []
         for index, day in enumerate(days):
@@ -158,17 +175,22 @@ class SessionCandidates:
     ) -> None:
         """Interchangeable sessions are used in order, which shortens the search."""
         model.AddImplication(second.used, first.used)
-        gap = first.length + SAME_TASK_GAP_MINUTES
+        gap = first.length + SAME_TASK_GAP_MINUTES + 2 * first.task.travel_minutes
         model.Add(second.slot * slot_minutes >= first.start + gap).OnlyEnforceIf(second.used)
 
     @staticmethod
-    def _limit_task(model: cp_model.CpModel, task: PlanTask, own: list[Candidate]) -> None:
+    def _limit_task(
+        model: cp_model.CpModel,
+        task: PlanTask,
+        own: list[Candidate],
+        kept: list[KeptSession],
+    ) -> None:
         if not own:
             return
         if not task.splittable:
-            model.AddAtMostOne(c.used for c in own)
+            model.AddAtMostOne([*(c.used for c in own), *(k.keep for k in kept)])
             return
-        total = sum(c.length for c in own)
+        total = sum(c.length for c in own) + sum(k.keep * k.session.minutes for k in kept)
         model.Add(total <= task.remaining_minutes)
         # Only one session may be shorter than the minimum, and only if it
         # finishes the task.
@@ -178,7 +200,10 @@ class SessionCandidates:
 
     @staticmethod
     def _no_overlap(
-        model: cp_model.CpModel, request: PlanRequest, candidates: list[Candidate]
+        model: cp_model.CpModel,
+        request: PlanRequest,
+        candidates: list[Candidate],
+        kept: Sequence[KeptSession],
     ) -> None:
         break_minutes = request.preferences.min_break_minutes
         same_task_minutes = max(break_minutes, SAME_TASK_GAP_MINUTES)
@@ -193,17 +218,36 @@ class SessionCandidates:
             by_task_day.setdefault(key, []).append(
                 SessionCandidates._interval(model, candidate, same_task_minutes, f"own_{index}")
             )
+        for index, k in enumerate(kept):
+            travel = k.session.travel_minutes
+            for intervals, gap in (
+                (by_day.setdefault(k.day_index, []), break_minutes),
+                (
+                    by_task_day.setdefault((k.session.task_id, k.day_index), []),
+                    same_task_minutes,
+                ),
+            ):
+                intervals.append(
+                    model.NewOptionalFixedSizeIntervalVar(
+                        k.start - travel,
+                        k.session.minutes + 2 * travel + gap,
+                        k.keep,
+                        f"kept_{index}_{gap}",
+                    )
+                )
         for intervals in [*by_day.values(), *by_task_day.values()]:
             model.AddNoOverlap(intervals)
 
     @staticmethod
     def _interval(model: cp_model.CpModel, candidate: Candidate, gap: int, name: str):
-        size = candidate.length + gap
+        travel = candidate.task.travel_minutes
+        size = candidate.length + 2 * travel + gap
         size_limit = candidate.window.end
         # CP-SAT needs the end as a variable of its own; the interval ties it
         # to start + size.
-        end = model.NewIntVar(0, candidate.window.end + gap + size_limit, f"end_{name}")
-        return model.NewOptionalIntervalVar(candidate.start, size, end, candidate.used, name)
+        end = model.NewIntVar(0, candidate.window.end + gap + travel + size_limit, f"end_{name}")
+        start = candidate.start - travel
+        return model.NewOptionalIntervalVar(start, size, end, candidate.used, name)
 
     @staticmethod
     def _daily_limit(
@@ -211,11 +255,23 @@ class SessionCandidates:
         request: PlanRequest,
         days: list[WorkDay],
         candidates: list[Candidate],
+        kept: Sequence[KeptSession],
     ) -> None:
         for index, day in enumerate(days):
             lengths = [c.length for c in candidates if c.window.day_index == index]
-            if lengths:
-                model.Add(sum(lengths) <= Timeline.allowance(day, request))
+            if not lengths:
+                continue
+            allowance = Timeline.allowance(day, request)
+            staying = [k for k in kept if k.day_index == index]
+            total = sum(lengths) + sum(k.keep * k.session.minutes for k in staying)
+            if sum(k.session.minutes for k in staying) <= allowance:
+                model.Add(total <= allowance)
+                continue
+            # The user agreed to a longer day earlier. That may stay, but
+            # nothing can be added to it.
+            adds_work = model.NewBoolVar(f"adds_work_{index}")
+            model.Add(sum(lengths) == 0).OnlyEnforceIf(adds_work.Not())
+            model.Add(total <= allowance).OnlyEnforceIf(adds_work)
 
     @staticmethod
     def _minutes(start: datetime, end: datetime) -> int:

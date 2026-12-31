@@ -79,6 +79,12 @@ class PlanTask(BaseModel):
     min_session_minutes: PositiveInt = 30
     max_session_minutes: PositiveInt = 120
     category: str | None = None
+    # Each way. Reserved around every session.
+    travel_minutes: NonNegativeInt = 0
+
+    @property
+    def travel(self) -> timedelta:
+        return timedelta(minutes=self.travel_minutes)
 
     @model_validator(mode="after")
     def check_session_lengths(self) -> Self:
@@ -98,12 +104,33 @@ class FixedBlock(BaseModel):
     # True for task sessions already on the calendar.
     counts_toward_limit: bool = False
     is_exam: bool = False
+    # Set for task sessions, so that more work on the task keeps its distance.
+    task_id: int | None = None
+    # Reserved before and after, for a session with trips.
+    travel_minutes: NonNegativeInt = 0
 
     @model_validator(mode="after")
     def check_order(self) -> Self:
         if self.end <= self.start:
             raise ValueError("end must be after start")
         return self
+
+
+class CurrentSession(BaseModel):
+    """A session already on the calendar that may move if it has to."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    event_id: int
+    task_id: int
+    start: AwareDatetime
+    end: AwareDatetime
+    # What its trips take now, which can differ from the task's estimate.
+    travel_minutes: NonNegativeInt = 0
+
+    @property
+    def minutes(self) -> int:
+        return int((self.end - self.start).total_seconds() // 60)
 
 
 class LongerDays(BaseModel):
@@ -170,6 +197,10 @@ class OptionKind(StrEnum):
     FIT_MOST = "fit_most"
     # Within the user's limit, when the two strategies come to the same thing.
     NORMAL_HOURS = "normal_hours"
+    # For one session, with everything else staying in place.
+    LATER_TODAY = "later_today"
+    SMALL_START = "small_start"
+    POSTPONE = "postpone"
 
 
 @dataclass(frozen=True)

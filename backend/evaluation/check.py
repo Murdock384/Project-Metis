@@ -137,6 +137,7 @@ def random_request(rng: random.Random) -> PlanRequest:
                 splittable=rng.random() < 0.5,
                 min_session_minutes=shortest,
                 max_session_minutes=shortest + rng.randrange(0, 120),
+                travel_minutes=rng.choice([0, 0, 0, 10, 35]),
             )
         )
     return PlanRequest(now=now, tasks=tuple(tasks), fixed=tuple(fixed), preferences=prefs)

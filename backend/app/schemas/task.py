@@ -7,7 +7,7 @@ from app.schemas.location import LocationInput
 
 TaskStatus = Literal["pending", "scheduled", "done"]
 
-NULLABLE_FIELDS = {"category", "deadline", "earliest_start", "location"}
+NULLABLE_FIELDS = {"category", "deadline", "earliest_start", "location", "travel_minutes"}
 
 
 class TaskBase(BaseModel):
@@ -21,6 +21,8 @@ class TaskBase(BaseModel):
     min_session_minutes: int = Field(default=30, ge=5, le=24 * 60)
     max_session_minutes: int = Field(default=120, ge=5, le=24 * 60)
     location: LocationInput | None = None
+    # Each way, from home. Leave empty to have it estimated from the location.
+    travel_minutes: int | None = Field(default=None, ge=0, le=240)
 
 
 class TaskCreate(TaskBase):
@@ -47,6 +49,7 @@ class TaskUpdate(BaseModel):
     min_session_minutes: int | None = Field(default=None, ge=5, le=24 * 60)
     max_session_minutes: int | None = Field(default=None, ge=5, le=24 * 60)
     location: LocationInput | None = None
+    travel_minutes: int | None = Field(default=None, ge=0, le=240)
     status: TaskStatus | None = None
 
     @model_validator(mode="after")
@@ -63,6 +66,7 @@ class TaskRead(TaskBase):
     status: str
     deadline: datetime | None
     earliest_start: datetime | None
+    travel_source: str | None
     completed_minutes: int
     remaining_minutes: int
     created_at: datetime

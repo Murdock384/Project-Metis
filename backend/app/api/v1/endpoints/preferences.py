@@ -10,6 +10,7 @@ from app.schemas.user_preference import (
     UserPreferenceUpdate,
     coherence_error,
 )
+from app.services.travel_service import forget_estimates
 
 router = APIRouter(prefix="/preferences", tags=["preferences"])
 
@@ -78,6 +79,8 @@ def update_preferences(payload: UserPreferenceUpdate, db: Session = Depends(get_
 
     for field, value in updates.items():
         setattr(preference, field, value)
+    if "home_location" in updates:
+        forget_estimates(db, settings.dev_user_id)
     db.commit()
     db.refresh(preference)
     return preference

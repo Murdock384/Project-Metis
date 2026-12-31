@@ -36,6 +36,9 @@ class Task(Base):
     max_session_minutes: Mapped[int] = mapped_column(default=120)
 
     location: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # Each way, from home. Empty until the user or a route request fills it.
+    travel_minutes: Mapped[int | None] = mapped_column(nullable=True)
+    travel_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     # pending -> scheduled -> done ; scheduling can also bounce back to pending
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)

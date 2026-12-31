@@ -3,6 +3,8 @@ from pydantic import AwareDatetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.v1.endpoints.preferences import get_or_create_preference
+from app.clock import utcnow
 from app.core.config import settings
 from app.core.scheduling.event_rules import EventRules
 from app.core.scheduling.progress import TaskProgress
@@ -11,6 +13,8 @@ from app.models.scheduled_event import ScheduledEvent
 from app.models.task import Task
 from app.schemas.event import EventCreate, EventRead, EventUpdate
 from app.services.event_service import to_event_read
+from app.services.planning_service import session_status
+from app.services.travel_service import delete_trips, sync_trips, trips_of
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -28,7 +32,8 @@ def list_events(
         stmt = stmt.where(ScheduledEvent.start_time <= end)
     stmt = stmt.order_by(ScheduledEvent.start_time)
     events = db.scalars(stmt).all()
-    return [to_event_read(e, e.task) for e in events]
+    now = utcnow()
+    return [to_event_read(e, e.task, now) for e in events]
 
 
 @router.post("", response_model=EventRead, status_code=201)
@@ -61,7 +66,7 @@ def create_event(payload: EventCreate, db: Session = Depends(get_db)):
     db.add(event)
     db.commit()
     db.refresh(event)
-    return to_event_read(event, task)
+    return to_event_read(event, task, utcnow())
 
 
 @router.patch("/{event_id}", response_model=EventRead)
@@ -87,9 +92,11 @@ def update_event(event_id: int, payload: EventUpdate, db: Session = Depends(get_
         event.pinned = outcome.pinned
     if outcome.route_is_stale:
         event.transport_schedule.status = "stale"
+    if ("start_time" in updates or "end_time" in updates) and trips_of(db, event.id):
+        sync_trips(db, event, get_or_create_preference(db))
     db.commit()
     db.refresh(event)
-    return to_event_read(event, event.task)
+    return to_event_read(event, event.task, utcnow())
 
 
 @router.delete("/{event_id}", status_code=204)
@@ -99,9 +106,11 @@ def delete_event(event_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Event not found")
 
     task = event.task
+    delete_trips(db, event.id)
     db.delete(event)
     if task is not None:
-        others = [e.status for e in task.scheduled_events if e.id != event_id]
+        now = utcnow()
+        others = [session_status(e, now) for e in task.scheduled_events if e.id != event_id]
         task.status = TaskProgress.status_after_removing_session(task.status, others)
     db.commit()
     return None

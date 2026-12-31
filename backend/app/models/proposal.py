@@ -19,7 +19,8 @@ class Proposal(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
 
-    # What caused it, e.g. "first_plan", "task_added" or "missed_session".
+    # What caused it, "first_plan", "plan_changed", "missed_session" or
+    # "session" (choices for one session).
     trigger: Mapped[str] = mapped_column(String(30))
     # pending, approved, rejected or expired
     status: Mapped[str] = mapped_column(String(20), default="pending", index=True)

@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from app.core.scheduling.plan_diff import PlanDiff
+from app.core.scheduling.progress import ASSUME_MISSED_AFTER
+from app.core.scheduling.rescheduler import Rescheduler
 from app.core.scheduling.types import (
+    CurrentSession,
     FixedBlock,
     OptionKind,
     Plan,
@@ -26,6 +30,8 @@ class Scenario:
     description: str
     needs: str
     request: PlanRequest
+    # Planned sessions whose work is part of the request, because they must move.
+    released: tuple[CurrentSession, ...]
     expect: ScenarioExpectations
     options: dict[OptionKind, ScenarioExpectations]
 
@@ -34,8 +40,16 @@ def load_scenarios() -> list[Scenario]:
     return [_load(path) for path in sorted(SCENARIO_DIR.glob("*.toml"))]
 
 
+def read_scenario(name: str) -> ScenarioFile:
+    """The file as written. Raises FileNotFoundError if there is none."""
+    path = next((p for p in SCENARIO_DIR.glob("*.toml") if p.stem == name), None)
+    if path is None:
+        raise FileNotFoundError(name)
+    return ScenarioFile.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
+
+
 def _load(path: Path) -> Scenario:
-    data = ScenarioFile.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
+    data = read_scenario(path.stem)
     preferences = PlanPreferences(**data.preferences.model_dump(exclude_unset=True))
 
     def local(value: datetime | None) -> datetime | None:
@@ -61,13 +75,30 @@ def _load(path: Path) -> Scenario:
         )
         for block in data.calendar
     )
+    ids = {task.title: task.id for task in tasks}
+    now = local(data.now)
+    current = [
+        CurrentSession(
+            event_id=number, task_id=ids[s.task], start=local(s.start), end=local(s.end)
+        )
+        for number, s in enumerate(data.current, start=1)
+        if now < local(s.end) + ASSUME_MISSED_AFTER
+    ]
+    covered = defaultdict(int)
+    for session in current:
+        covered[session.task_id] += session.minutes
+    waiting = tuple(
+        task.model_copy(update={"remaining_minutes": task.remaining_minutes - covered[task.id]})
+        for task in tasks
+    )
+    request = PlanRequest(now=now, tasks=waiting, fixed=fixed, preferences=preferences)
+    replan = Rescheduler.release(request, current)
     return Scenario(
         name=path.stem,
         description=data.description,
         needs=data.needs,
-        request=PlanRequest(
-            now=local(data.now), tasks=tasks, fixed=fixed, preferences=preferences
-        ),
+        request=replan.request,
+        released=replan.released,
         expect=data.expect,
         options=data.options,
     )
@@ -143,6 +174,11 @@ def unmet_expectations(
     for title, (earliest, latest) in expect.never_between.items():
         if any(start < latest and end > earliest for start, end in sessions[title]):
             failures.append(f"'{title}' should not be between {earliest} and {latest}")
+    if expect.moved is not None:
+        changes = PlanDiff.build(scenario.released, plan)
+        moved = sorted(titles[c.task_id] for c in changes if c.before)
+        if moved != sorted(expect.moved):
+            failures.append(f"moves {moved}, not {expect.moved}")
     for day, most in expect.max_minutes_on.items():
         if per_day[day] > most:
             failures.append(f"{day} has {per_day[day]} min of work, more than {most}")

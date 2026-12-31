@@ -38,7 +38,8 @@ class PlanPolisher:
             return plan
         # A fixed seed, so that chance doesn't add to the differences between runs.
         rng = random.Random(0)
-        size = min(TASKS_AT_ONCE, len(planned))
+        # In a small plan, half the tasks at a time: more is the whole problem again.
+        size = min(TASKS_AT_ONCE, max(1, len(planned) // 2))
         unlucky = 0
         tries = 1 if size == len(planned) else TRIES_PER_ROUND
         with ThreadPoolExecutor(max_workers=TRIES_PER_ROUND) as pool:
@@ -84,6 +85,7 @@ class PlanPolisher:
     def _replace(request: PlanRequest, plan: Plan, free: set[int], day_count: int) -> Plan:
         """The plan with the `free` tasks placed again around everything else."""
         kept = tuple(s for s in plan.sessions if s.task_id not in free)
+        travel = {task.id: task.travel_minutes for task in request.tasks}
         minutes: Counter = Counter()
         for session in plan.sessions:
             minutes[session.task_id] += session.minutes
@@ -96,7 +98,13 @@ class PlanPolisher:
                 ),
                 "fixed": request.fixed
                 + tuple(
-                    FixedBlock(title="", start=s.start, end=s.end, counts_toward_limit=True)
+                    FixedBlock(
+                        title="",
+                        start=s.start,
+                        end=s.end,
+                        counts_toward_limit=True,
+                        travel_minutes=travel[s.task_id],
+                    )
                     for s in kept
                 ),
             }

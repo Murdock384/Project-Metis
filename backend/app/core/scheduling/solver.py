@@ -25,9 +25,6 @@ from app.core.scheduling.types import (
 from app.core.scheduling.unscheduled import UnscheduledExplainer
 
 SECONDS_PER_LEVEL = 1.5
-# With few tasks, re-placing some of them is the whole problem again, so search
-# longer instead of polishing.
-FEW_TASKS = 5
 # Problems this small gain nothing from more.
 THREADS = 8
 # Room to spread work beyond where the simple plan ends.
@@ -69,7 +66,6 @@ class MetisScheduler:
                 levels.append(MetisScheduler._extra_work(model, request, candidates))
             levels.append(DayQuality.short_sessions(candidates))
 
-        few_tasks = len(request.tasks) <= FEW_TASKS
         solver = cp_model.CpSolver()
         sessions: list[PlannedSession] | None = None
 
@@ -86,8 +82,8 @@ class MetisScheduler:
             if solver.Solve(model) not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
                 return None
             sessions = SessionCandidates.sessions(solver, candidates)
-            MetisScheduler._hint_from_solution(model, solver)
-            return int(solver.ObjectiveValue())
+            MetisScheduler.hint_from_solution(model, solver)
+            return round(solver.ObjectiveValue())
 
         # Which work gives way only matters when something has to.
         missing = minimise(all_due)
@@ -103,7 +99,7 @@ class MetisScheduler:
             model.Add(cost <= best)
         else:
             if not deadlines_only:
-                minimise(comfort, seconds_per_level * (2 if few_tasks else 1))
+                minimise(comfort)
 
         if sessions is None:
             return baseline
@@ -113,7 +109,7 @@ class MetisScheduler:
         plan = min(
             (plan, baseline), key=lambda p: MetisScheduler._shortfall(due, other, p, strategy)
         )
-        if deadlines_only or few_tasks:
+        if deadlines_only:
             return plan
         return PlanPolisher.polish(request, plan, day_count)
 
@@ -197,7 +193,7 @@ class MetisScheduler:
                 model.AddHint(candidate.length, 0)
 
     @staticmethod
-    def _hint_from_solution(model: cp_model.CpModel, solver: cp_model.CpSolver) -> None:
+    def hint_from_solution(model: cp_model.CpModel, solver: cp_model.CpSolver) -> None:
         """Every variable, so the next level starts from a complete solution."""
         model.ClearHints()
         for index in range(len(model.Proto().variables)):

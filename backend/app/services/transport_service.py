@@ -77,18 +77,20 @@ async def preview_transport(
     return RouteScorer.best(candidates)
 
 
-def _title(destination: LocationInput) -> str:
+def trip_title(destination: LocationInput) -> str:
     return f"Travel to {destination.label or destination.address or 'destination'}"[:200]
 
 
-def _ensure_no_conflict(
+def ensure_no_conflict(
     db: Session,
     user_id: int,
     plan: RoutePlan,
     *,
     excluded_event_id: int | None = None,
 ) -> None:
-    statement = select(ScheduledEvent).where(ScheduledEvent.user_id == user_id)
+    statement = select(ScheduledEvent).where(
+        ScheduledEvent.user_id == user_id, ScheduledEvent.status != "missed"
+    )
     if excluded_event_id is not None:
         statement = statement.where(ScheduledEvent.id != excluded_event_id)
     taken = [(event.start_time, event.end_time) for event in db.scalars(statement)]
@@ -100,7 +102,7 @@ def _steps_json(plan: RoutePlan) -> list[dict]:
     return [step.model_dump(mode="json") for step in plan.steps]
 
 
-def _write_plan(schedule: TransportSchedule, plan: RoutePlan) -> None:
+def write_plan(schedule: TransportSchedule, plan: RoutePlan) -> None:
     schedule.current_revision = plan.revision
     schedule.generated_at = plan.generated_at
     schedule.valid_until = plan.valid_until
@@ -115,7 +117,7 @@ def _write_plan(schedule: TransportSchedule, plan: RoutePlan) -> None:
     schedule.route_steps_json = _steps_json(plan)
 
 
-def _add_revision(schedule: TransportSchedule, plan: RoutePlan, reason: str) -> None:
+def add_revision(schedule: TransportSchedule, plan: RoutePlan, reason: str) -> None:
     for revision in schedule.revisions:
         revision.selected = False
     schedule.revisions.append(
@@ -137,12 +139,12 @@ async def create_transport_event(
     db: Session, user_id: int, request: TransportEventRequest, providers: Providers
 ) -> tuple[ScheduledEvent, RoutePlan]:
     plan = await preview_transport(db, user_id, request, providers)
-    _ensure_no_conflict(db, user_id, plan)
+    ensure_no_conflict(db, user_id, plan)
 
     event = ScheduledEvent(
         user_id=user_id,
         task_id=None,
-        title=_title(request.destination_location),
+        title=trip_title(request.destination_location),
         event_type="transport",
         source="transport",
         pinned=True,
@@ -166,10 +168,10 @@ async def create_transport_event(
             destination_buffer_minutes=request.destination_buffer_minutes,
             safety_buffer_minutes=request.safety_buffer_minutes,
         )
-        _write_plan(schedule, plan)
+        write_plan(schedule, plan)
         db.add(schedule)
         db.flush()
-        _add_revision(schedule, plan, "initial")
+        add_revision(schedule, plan, "initial")
         db.commit()
     except Exception:
         db.rollback()
@@ -178,17 +180,25 @@ async def create_transport_event(
     return event, plan
 
 
-def _request_from_schedule(schedule: TransportSchedule) -> TransportEventRequest:
+def request_from_schedule(schedule: TransportSchedule) -> TransportEventRequest:
     return TransportEventRequest(
         starting_location=LocationInput.model_validate(schedule.origin_json),
         destination_location=LocationInput.model_validate(schedule.destination_json),
         arrival_time=schedule.requested_arrival_time,
         transport_mode=schedule.transport_mode,
         provider=schedule.provider,
-        target_event_id=schedule.target_event_id,
+        # A trip home doesn't have to arrive at the start of its session.
+        target_event_id=None if schedule.direction == "back" else schedule.target_event_id,
         safety_buffer_minutes=schedule.safety_buffer_minutes,
         destination_buffer_minutes=schedule.destination_buffer_minutes,
     )
+
+
+def departure_of(db: Session, schedule: TransportSchedule) -> datetime | None:
+    """A trip home leaves when the activity ends; other trips arrive on time."""
+    if schedule.direction != "back":
+        return None
+    return db.get(ScheduledEvent, schedule.target_event_id).end_time
 
 
 def get_transport_event(
@@ -212,7 +222,7 @@ async def refresh_transport_event(
 ) -> tuple[ScheduledEvent, RoutePlan, RoutePlan]:
     event, previous = get_transport_event(db, user_id, event_id)
     schedule = event.transport_schedule
-    request = _request_from_schedule(schedule)
+    request = request_from_schedule(schedule)
 
     is_late = TripTiming.must_leave_now(reason, now, schedule.safe_leave_time)
     plan = await preview_transport(
@@ -220,17 +230,18 @@ async def refresh_transport_event(
         user_id,
         request,
         providers,
-        departure_time=now if is_late else None,
+        departure_time=now if is_late else departure_of(db, schedule),
         origin_override=current_location,
         revision=schedule.current_revision + 1,
     )
-    _ensure_no_conflict(db, user_id, plan, excluded_event_id=event.id)
+    ensure_no_conflict(db, user_id, plan, excluded_event_id=event.id)
 
     try:
         event.start_time = plan.safe_leave_time
         event.end_time = plan.estimated_arrival_time
-        _write_plan(schedule, plan)
-        _add_revision(schedule, plan, reason.value)
+        schedule.status = "planned"
+        write_plan(schedule, plan)
+        add_revision(schedule, plan, reason.value)
         db.commit()
     except Exception:
         db.rollback()

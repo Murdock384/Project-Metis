@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     min_break_minutes: int = 0
     max_daily_task_minutes: int = 5 * 60
 
+    # Sample weeks and a movable clock, for trying things out by hand.
+    dev_tools: bool = False
+
     cors_origins: list[str] = ["*"]
 
     # Routes API credentials stay on the backend.  The mobile/web client only

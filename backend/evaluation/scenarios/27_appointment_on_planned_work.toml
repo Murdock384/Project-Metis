@@ -1,0 +1,18 @@
+description = "A dentist appointment lands on planned work: that session moves, the rest of the week stays"
+needs = "metis"
+now = 2027-01-04T18:00:00
+calendar = [
+  { title = "Dentist", start = 2027-01-05T10:00:00, end = 2027-01-05T11:00:00 },
+]
+tasks = [
+  { title = "Thesis", minutes = 120, importance = 5, difficulty = 5, deadline = 2027-01-08T18:00:00 },
+  { title = "Essay", minutes = 120, importance = 3, difficulty = 4, deadline = 2027-01-08T18:00:00 },
+]
+current = [
+  { task = "Thesis", start = 2027-01-05T09:00:00, end = 2027-01-05T11:00:00 },
+  { task = "Essay", start = 2027-01-06T09:00:00, end = 2027-01-06T11:00:00 },
+]
+
+[expect]
+fully_scheduled = ["Thesis"]
+moved = ["Thesis"]

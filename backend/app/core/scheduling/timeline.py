@@ -4,7 +4,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
-from app.core.scheduling.types import MOST_BUSY_MINUTES, MOST_TASK_MINUTES, PlanRequest
+from app.core.scheduling.types import (
+    MOST_BUSY_MINUTES,
+    MOST_TASK_MINUTES,
+    SAME_TASK_GAP_MINUTES,
+    PlanRequest,
+    PlanTask,
+)
 
 Interval = tuple[datetime, datetime]
 
@@ -62,6 +68,24 @@ class Timeline:
         if cursor < end:
             free.append((cursor, end))
         return free
+
+    @staticmethod
+    def busy_for(request: PlanRequest, task: PlanTask) -> list[Interval]:
+        """Fixed time as seen by this task, widened by the breaks and trips
+        that must fit in between."""
+        busy = []
+        for block in request.fixed:
+            gap = request.preferences.min_break
+            if block.task_id == task.id:
+                gap = max(gap, timedelta(minutes=SAME_TASK_GAP_MINUTES))
+            gap += task.travel + timedelta(minutes=block.travel_minutes)
+            busy.append((block.start - gap, block.end + gap))
+        return busy
+
+    @staticmethod
+    def earliest_start(request: PlanRequest, task: PlanTask) -> datetime:
+        soonest = request.now + task.travel
+        return max(soonest, task.earliest_start) if task.earliest_start else soonest
 
     @staticmethod
     def fixed_minutes(day: WorkDay, request: PlanRequest) -> int:

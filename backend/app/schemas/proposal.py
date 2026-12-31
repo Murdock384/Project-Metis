@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel
 
 from app.core.scheduling.deadline_report import DeadlineStatus
+from app.core.scheduling.plan_diff import ChangeType
 from app.core.scheduling.types import OptionKind, UnscheduledReason
 
 
@@ -14,16 +15,26 @@ class TimeSpan(BaseModel):
     end: AwareDatetime
 
 
+class ProposedTrip(BaseModel):
+    direction: Literal["there", "back"]
+    start: AwareDatetime
+    end: AwareDatetime
+    # "user", "google" (an estimate) or "assumed" (nothing is known yet).
+    source: str
+
+
 class ProposedChange(BaseModel):
     """One difference from the current calendar. What isn't listed stays."""
 
-    type: Literal["added", "moved", "resized", "removed"]
+    type: ChangeType
     # Empty for something new.
     event_id: int | None = None
     task_id: int | None = None
     title: str
     before: TimeSpan | None = None
     after: TimeSpan | None = None
+    # The trips around the new place.
+    trips: list[ProposedTrip] = []
 
 
 class ProposedDeadline(BaseModel):

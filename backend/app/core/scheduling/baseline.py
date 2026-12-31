@@ -62,7 +62,7 @@ class BaselineScheduler:
         minutes_left: dict,
         sessions: list[PlannedSession],
     ) -> tuple[WorkDay, PlannedSession] | None:
-        not_before = max(request.now, task.earliest_start or request.now)
+        not_before = Timeline.earliest_start(request, task)
         busy = BaselineScheduler._busy_for(request, task, sessions)
 
         for day in days:
@@ -92,9 +92,11 @@ class BaselineScheduler:
 
         min_break = request.preferences.min_break
         same_task_gap = max(min_break, timedelta(minutes=SAME_TASK_GAP_MINUTES))
-        busy = [widened(block.start, block.end, min_break) for block in request.fixed]
+        busy = Timeline.busy_for(request, task)
+        travel = {other.id: other.travel for other in request.tasks}
         for session in sessions:
             gap = same_task_gap if session.task_id == task.id else min_break
+            gap += task.travel + travel[session.task_id]
             busy.append(widened(session.start, session.end, gap))
         return busy
 
