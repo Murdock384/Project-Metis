@@ -1,3 +1,10 @@
+/** Addresses are looked up by Google when a route is needed. */
+export interface Location {
+  label?: string | null;
+  address?: string | null;
+  place_id?: string | null;
+}
+
 export type TaskStatus = "pending" | "scheduled" | "done";
 
 export interface Task {
@@ -11,6 +18,7 @@ export interface Task {
   deadline: string | null;
   earliest_start: string | null;
   preferred_time: "morning" | "afternoon" | "evening" | null;
+  location: Location | null;
   completed_minutes: number;
   remaining_minutes: number;
   status: TaskStatus;
@@ -23,6 +31,7 @@ export interface TaskCreatePayload {
   urgency: number;
   estimated_minutes: number;
   category?: string | null;
+  location?: Location | null;
 }
 
 export interface TaskUpdatePayload extends Partial<TaskCreatePayload> {
@@ -42,6 +51,7 @@ export interface UserPreference {
   max_daily_task_minutes: number;
   preferred_categories: string[];
   disliked_categories: string[];
+  home_location: Location | null;
 }
 
 export type UserPreferenceUpdate = Partial<
@@ -69,6 +79,35 @@ export interface ScheduledEvent {
     | "partial"
     | "missed";
   calendar_event_id: string | null;
+  /** Only for trips. `session_id` is the event the trip was planned around. */
+  trip: {
+    session_id: number | null;
+    direction: "there" | "back" | null;
+    status: TripStatus;
+  } | null;
+}
+
+/** "estimated" is reserved time without a real route yet. "too_tight" means the
+ *  real route takes longer than the reserved time. */
+export type TripStatus = "planned" | "stale" | "estimated" | "too_tight";
+
+export interface RouteStep {
+  step_type: "walk" | "transit" | "drive" | "bicycle" | "wait";
+  instruction: string;
+  start_name: string | null;
+  end_name: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  duration_minutes: number;
+}
+
+export interface TransportEvent {
+  status: TripStatus;
+  route_plan: {
+    summary: string;
+    steps: RouteStep[];
+    navigation_url: string | null;
+  };
 }
 
 /** With `task_id` a session of that task, with `title` a commitment of its own. */

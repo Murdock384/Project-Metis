@@ -21,7 +21,7 @@ import {
   Segmented,
   Toggle,
 } from "../components/ui";
-import { useEvents, useRefresh, useTasks } from "../hooks/useMetisData";
+import { useEvents, usePreferences, useRefresh, useTasks } from "../hooks/useMetisData";
 import { RootStackParamList } from "../navigation/types";
 import { colors, radii } from "../theme";
 import { CATEGORIES } from "../theme/categories";
@@ -97,9 +97,10 @@ function TaskForm({
   const [urgency, setUrgency] = useState(task?.urgency ?? 3);
   const [energy, setEnergy] = useState<Energy>("medium");
   const [repeat, setRepeat] = useState(3);
-  const [needsTravel, setNeedsTravel] = useState(false);
-  const [location, setLocation] = useState("");
-  const [mode, setMode] = useState<"driving" | "public" | "walking">("public");
+  const savedPlace = task?.location?.address ?? task?.location?.label ?? "";
+  const [needsTravel, setNeedsTravel] = useState(!!task?.location);
+  const [place, setPlace] = useState(savedPlace);
+  const preferences = usePreferences();
   const [timing, setTiming] = useState<Timing>(event || prefill?.start ? "fixed" : "flexible");
   const [date, setDate] = useState(initialStart.startOf("day"));
   const [time, setTime] = useState(initialStart.format("HH:mm"));
@@ -122,6 +123,9 @@ function TaskForm({
         category: category || null,
         estimated_minutes: values.minutes,
       };
+      const address = needsTravel ? place.trim() : "";
+      const location =
+        address === savedPlace ? {} : { location: address ? { address } : null };
       const range = values.start && {
         start_time: toLocalIso(values.start),
         end_time: toLocalIso(values.start.add(values.minutes, "minute")),
@@ -135,12 +139,12 @@ function TaskForm({
             ...range,
           });
         } else {
-          await createTask(fields);
+          await createTask({ ...fields, ...location });
         }
         return;
       }
 
-      await updateTask(task.id, fields);
+      await updateTask(task.id, { ...fields, ...location });
       if (range && event) {
         const moved =
           !dayjs(event.start_time).isSame(range.start_time) ||
@@ -157,6 +161,8 @@ function TaskForm({
     },
   });
 
+  // Trips are planned around tasks, not around appointments.
+  const canTravel = !!task || timing === "flexible";
   const submit = () => {
     const parsedMinutes = Number(minutes);
     const parsedTime = parseTime(time);
@@ -166,6 +172,9 @@ function TaskForm({
     }
     if (timing === "fixed" && !parsedTime) {
       return setFormError("Enter the start time as HH:MM, for example 14:30.");
+    }
+    if (canTravel && needsTravel && !place.trim()) {
+      return setFormError("Enter where this takes place, or turn off Needs travel.");
     }
     setFormError(null);
     save.mutate({
@@ -370,31 +379,38 @@ function TaskForm({
             <Icon name="directions-bus" size={20} />
           </View>
           <View style={layout.flex}>
-            <Field label="Needs travel" note={NOT_SAVED}>
-              <AppText variant="caption" color={colors.textMuted}>
-                Add buffer time and location
-              </AppText>
-            </Field>
+            <AppText variant="bodyStrong">Needs travel</AppText>
+            <AppText variant="caption" color={colors.textMuted}>
+              {canTravel
+                ? "Metis plans a trip there and home by public transport."
+                : "Only for tasks where Metis chooses the time."}
+            </AppText>
           </View>
-          <Toggle label="Needs travel" value={needsTravel} onChange={setNeedsTravel} />
+          {canTravel ? (
+            <Toggle label="Needs travel" value={needsTravel} onChange={setNeedsTravel} />
+          ) : null}
         </View>
-        {needsTravel ? (
+        {canTravel && needsTravel ? (
           <>
             <Input
-              accessibilityLabel="Travel location"
-              value={location}
-              onChangeText={setLocation}
-              placeholder="e.g. Central Library"
+              accessibilityLabel="Address"
+              value={place}
+              onChangeText={setPlace}
+              placeholder="e.g. Legnicka 58, Wroclaw"
+              maxLength={500}
             />
-            <Segmented
-              options={[
-                { value: "driving", label: "Driving" },
-                { value: "public", label: "Public" },
-                { value: "walking", label: "Walking" },
-              ]}
-              value={mode}
-              onChange={setMode}
-            />
+            {preferences.data && !preferences.data.home_location ? (
+              <Message>
+                Add your home address in Profile first. Without it, Metis keeps time free but can't
+                plan the trips.
+              </Message>
+            ) : null}
+            {event ? (
+              <AppText variant="caption" color={colors.textMuted}>
+                A new address counts the next time this task is planned. Unschedule it and tap
+                Optimize to plan the trips again.
+              </AppText>
+            ) : null}
           </>
         ) : null}
       </Card>

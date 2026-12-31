@@ -3,6 +3,7 @@ import {
   EventCreatePayload,
   EventUpdatePayload,
   ScheduledEvent,
+  TransportEvent,
 } from "../types";
 
 export async function fetchEvents(): Promise<ScheduledEvent[]> {
@@ -30,4 +31,9 @@ export async function updateEvent(
 
 export async function deleteEvent(id: number): Promise<void> {
   await apiClient.delete(`/events/${id}`);
+}
+
+export async function fetchTransportEvent(id: number): Promise<TransportEvent> {
+  const { data } = await apiClient.get<TransportEvent>(`/transport-events/${id}`);
+  return data;
 }

@@ -7,11 +7,6 @@ import { IconName } from "../theme/categories";
 
 export const sampleBalance = 78;
 
-export const sampleTravel = {
-  leaveBy: "16:20",
-  minutes: 35,
-};
-
 export const sampleStreak = { name: "Read 10 pages", days: 5 };
 
 export interface SampleHabit {
@@ -79,7 +74,6 @@ export const sampleInsights = {
 };
 
 export const sampleLocations: { name: string; address: string; icon: IconName }[] = [
-  { name: "Home", address: "420 Paper St", icon: "home" },
   { name: "University", address: "Main campus", icon: "school" },
   { name: "Gym", address: "Downtown Center, Level 2", icon: "fitness-center" },
 ];

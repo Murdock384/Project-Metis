@@ -1,20 +1,23 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { errorMessage } from "../api/errors";
-import { fetchPreferences, updatePreferences } from "../api/preferences";
+import { updatePreferences } from "../api/preferences";
 import {
   AppText,
   Badge,
+  Button,
   Card,
   Chip,
   Icon,
+  Input,
   layout,
   Message,
   SampleBadge,
   Screen,
   Stepper,
 } from "../components/ui";
+import { usePreferences } from "../hooks/useMetisData";
 import { sampleLocations } from "../sample";
 import { colors, radii } from "../theme";
 import { CATEGORIES, IconName } from "../theme/categories";
@@ -173,8 +176,52 @@ function RoutineSettings({ preference }: { preference: UserPreference }) {
   );
 }
 
+function HomeAddress({ preference }: { preference: UserPreference }) {
+  const queryClient = useQueryClient();
+  const home = preference.home_location;
+  const saved = home?.address ?? home?.label ?? "";
+  const [address, setAddress] = useState(saved);
+  const save = useMutation({
+    mutationFn: () => {
+      const text = address.trim();
+      return updatePreferences({ home_location: text ? { label: "Home", address: text } : null });
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(["preferences"], data);
+      setAddress(data.home_location?.address ?? "");
+      // Travel estimates from the old address are dropped.
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    },
+  });
+  const changed = address.trim() !== saved;
+
+  return (
+    <Section icon="home" title="Home">
+      <AppText variant="caption" color={colors.textMuted}>
+        Trips start and end here. Include the city, so Google Maps finds the right place.
+      </AppText>
+      <Input
+        accessibilityLabel="Home address"
+        value={address}
+        onChangeText={setAddress}
+        placeholder="e.g. Rynek 1, Wroclaw"
+        maxLength={500}
+      />
+      {save.error ? <Message tone="error">{errorMessage(save.error)}</Message> : null}
+      <Button
+        compact
+        label={changed || !saved ? "Save home address" : "Saved"}
+        icon="check"
+        disabled={!changed}
+        loading={save.isPending}
+        onPress={() => save.mutate()}
+      />
+    </Section>
+  );
+}
+
 export function ProfileScreen() {
-  const preferences = useQuery({ queryKey: ["preferences"], queryFn: fetchPreferences });
+  const preferences = usePreferences();
   const [route, setRoute] = useState("Fastest route");
 
   return (
@@ -193,7 +240,12 @@ export function ProfileScreen() {
       {preferences.error ? (
         <Message tone="error">{errorMessage(preferences.error)}</Message>
       ) : null}
-      {preferences.data ? <RoutineSettings preference={preferences.data} /> : null}
+      {preferences.data ? (
+        <>
+          <HomeAddress preference={preferences.data} />
+          <RoutineSettings preference={preferences.data} />
+        </>
+      ) : null}
 
       <Section icon="directions-transit" title="Commute Strategy" sample>
         <View style={layout.wrap}>

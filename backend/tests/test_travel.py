@@ -78,6 +78,9 @@ def test_trips_are_proposed_then_exact(client, google):
     assert approve(client, preview(client)).status_code == 200
     gym, (out, home) = split(client)
     assert out["title"] == "Travel to Gym"
+    assert gym["trip"] is None
+    assert out["trip"] == {"session_id": gym["id"], "direction": "there", "status": "planned"}
+    assert home["trip"]["direction"] == "back"
     assert parsed(gym["start_time"]) - parsed(out["start_time"]) == timedelta(minutes=35)
     assert home["start_time"] == gym["end_time"]
     # The real ride home needs no margins.

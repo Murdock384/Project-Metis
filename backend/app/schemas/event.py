@@ -41,6 +41,17 @@ class EventUpdate(BaseModel):
         return self
 
 
+class TripLink(BaseModel):
+    """What a trip on the calendar belongs to. The route itself is at
+    `/transport-events/{id}`."""
+
+    # Empty for trips the user made.
+    session_id: int | None
+    direction: str | None
+    # planned, stale, estimated or too_tight
+    status: str
+
+
 class EventRead(BaseModel):
     id: int
     task_id: int | None
@@ -57,6 +68,8 @@ class EventRead(BaseModel):
     completed_minutes: int
     outcome_source: str | None
     calendar_event_id: str | None
+    # Only for trips.
+    trip: TripLink | None = None
 
 
 class ScheduleRunResult(BaseModel):

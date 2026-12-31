@@ -2,10 +2,11 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useMutation } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { errorMessage } from "../api/errors";
 import { deleteEvent, updateEvent } from "../api/events";
 import { deleteTask } from "../api/tasks";
+import { TripRoute } from "../components/TripRoute";
 import {
   AppText,
   Badge,
@@ -15,12 +16,10 @@ import {
   IconButton,
   layout,
   Message,
-  SampleBadge,
   Screen,
 } from "../components/ui";
-import { useEvents, useRefresh, useTasks, useToggleDone } from "../hooks/useMetisData";
+import { tripsOf, useEvents, useRefresh, useTasks, useToggleDone } from "../hooks/useMetisData";
 import { RootStackParamList } from "../navigation/types";
-import { sampleTravel } from "../sample";
 import { colors, radii } from "../theme";
 import { eventStyle } from "../theme/categories";
 import { formatDay, formatDuration, formatRange, minutesBetween, toLocalIso } from "../utils/time";
@@ -83,6 +82,7 @@ export function TaskDetailsScreen({ navigation, route }: Props) {
   const end = dayjs(event.end_time);
   const minutes = minutesBetween(event.start_time, event.end_time);
   const category = eventStyle(event);
+  const trips = tripsOf(events.data, event.id);
   const isTrip = event.event_type === "transport";
   const kind = event.task_id === null ? "appointment" : "task";
   const done = task?.status === "done";
@@ -246,32 +246,48 @@ export function TaskDetailsScreen({ navigation, route }: Props) {
       ) : null}
 
       {isTrip ? (
-        <Message>
-          Metis planned this trip around an activity. It moves when the activity does.
-        </Message>
+        <TripRoute eventId={event.id} />
       ) : (
         <>
-          <View style={layout.between}>
-            <AppText variant="h2">Travel</AppText>
-            <SampleBadge style={styles.selfCenter} />
-          </View>
-          <Card style={styles.travel}>
-            <View style={styles.circle}>
-              <Icon name="directions-transit" color={colors.travelSlate} />
-            </View>
-            <View style={layout.flex}>
-              <AppText variant="label" color={colors.textMuted}>
-                LEAVE BY
-              </AppText>
-              <AppText variant="h3">{sampleTravel.leaveBy}</AppText>
-            </View>
-            <View>
-              <AppText variant="label" color={colors.textMuted}>
-                DURATION
-              </AppText>
-              <AppText variant="h3">{sampleTravel.minutes} min</AppText>
-            </View>
-          </Card>
+          {trips.there || trips.back ? (
+            <>
+              <AppText variant="h2">Travel</AppText>
+              {[trips.there, trips.back].map((trip) =>
+                trip ? (
+                  <Pressable
+                    key={trip.id}
+                    accessibilityRole="button"
+                    onPress={() => navigation.push("TaskDetails", { eventId: trip.id })}
+                  >
+                    <Card style={styles.travel}>
+                      <View style={styles.circle}>
+                        <Icon name="directions-transit" color={colors.travelSlate} />
+                      </View>
+                      <View style={layout.flex}>
+                        <AppText variant="label" color={colors.textMuted}>
+                          {trip === trips.there ? "LEAVE BY" : "TRIP HOME"}
+                        </AppText>
+                        <AppText variant="h3">{dayjs(trip.start_time).format("HH:mm")}</AppText>
+                      </View>
+                      <View>
+                        <AppText variant="label" color={colors.textMuted}>
+                          {trip.trip?.status === "planned" ? "DURATION" : "ESTIMATE"}
+                        </AppText>
+                        <AppText variant="h3">
+                          {formatDuration(minutesBetween(trip.start_time, trip.end_time))}
+                        </AppText>
+                      </View>
+                    </Card>
+                  </Pressable>
+                ) : null,
+              )}
+            </>
+          ) : task?.location ? (
+            <Message>
+              No trips are planned for this. Set your home address in Profile, then unschedule this
+              task and tap Optimize.
+            </Message>
+          ) : null}
 
           {confirmingDelete ? (
             <Card style={styles.stack}>

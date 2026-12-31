@@ -15,8 +15,8 @@ import {
   SampleBadge,
   Screen,
 } from "../components/ui";
-import { AgendaItem, toAgenda, useEvents, useTasks, useToggleDone } from "../hooks/useMetisData";
-import { sampleBalance, sampleRecommendations, sampleStreak, sampleTravel } from "../sample";
+import { AgendaItem, toAgenda, tripsOf, useEvents, useTasks, useToggleDone } from "../hooks/useMetisData";
+import { sampleBalance, sampleRecommendations, sampleStreak } from "../sample";
 import { colors, fonts, radii, shadows } from "../theme";
 import { eventStyle, IconName } from "../theme/categories";
 import { formatRange, greeting } from "../utils/time";
@@ -46,7 +46,14 @@ export function TodayScreen() {
   const agenda = toAgenda(events.data, tasks.data);
   const now = dayjs();
   const today = agenda.filter((item) => dayjs(item.event.start_time).isSame(now, "day"));
-  const nextUp = agenda.find((item) => !item.done && dayjs(item.event.end_time).isAfter(now));
+  // A trip is shown as the time to leave for the event it belongs to.
+  const nextUp = agenda.find(
+    (item) =>
+      !item.done &&
+      item.event.trip?.direction !== "there" &&
+      dayjs(item.event.end_time).isAfter(now),
+  );
+  const tripThere = tripsOf(events.data, nextUp?.event.id).there;
   const pendingCount = (tasks.data ?? []).filter((task) => task.status === "pending").length;
   const error = events.error ?? tasks.error ?? toggleDone.error;
   const recommendation = sampleRecommendations[0];
@@ -132,16 +139,17 @@ export function TodayScreen() {
                 </AppText>
               </View>
             </View>
-            <View style={styles.leaveBy}>
-              <Icon name="directions-bus" size={20} color={colors.breakOrange} />
-              <AppText variant="caption" color={colors.onPrimary} style={layout.flex}>
-                Leave-by reminder
-              </AppText>
-              <SampleBadge style={styles.selfCenter} />
-              <AppText variant="bodyStrong" color={colors.onPrimary}>
-                {sampleTravel.leaveBy}
-              </AppText>
-            </View>
+            {tripThere ? (
+              <View style={styles.leaveBy}>
+                <Icon name="directions-bus" size={20} color={colors.breakOrange} />
+                <AppText variant="caption" color={colors.onPrimary} style={layout.flex}>
+                  {tripThere.trip?.status === "planned" ? "Leave by" : "Leave by (estimate)"}
+                </AppText>
+                <AppText variant="bodyStrong" color={colors.onPrimary}>
+                  {dayjs(tripThere.start_time).format("HH:mm")}
+                </AppText>
+              </View>
+            ) : null}
           </>
         ) : (
           <View style={styles.heroEmpty}>
