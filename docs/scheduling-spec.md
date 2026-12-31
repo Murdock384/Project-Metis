@@ -100,9 +100,12 @@ A plan loses points for each part below. The score is a percentage: 100% means n
 | Scraps | Splitting a task more | 300 per extra session, 300 more if one can't avoid being too short |
 | Crowded days | Work that takes a day beyond 4 hours, commitments included | 5 per minute |
 | Exams | Other work of medium or high difficulty close to an exam | 8 per minute two days before, 24 the day before, 32 on the day itself until it starts |
+| Time of day | A session that starts outside the part of the day the user asked for | 400 per session |
 | Timing | Doing things later | 1 per minute for each day waited (2 with a deadline), plus a little for later in the day |
 
 **Exams.** The closer an exam gets, the more the time belongs to its revision, and nothing else demanding goes right before it. Revision for a later exam can start early, but steps aside until the first exam is over. Metis recognises an exam by the calendar category `exam`, and its revision by a deadline within the 24 hours before it starts. This is a strong preference, so it never costs a deadline.
+
+**Time of day.** A task can have a `preferred_time`: `morning` (before 12:00), `afternoon` (12:00–17:00) or `evening` (from 17:00). For that task it replaces the rules on focus hours and late evenings, because the user has said what suits them. It never costs a deadline, never moves a planned session, and is ignored if it lies outside working hours.
 
 The weights are our choice, not taken from research. They are in `backend/app/core/scheduling/plan_score.py`. Metis aims for this score, so a higher score than the baseline is not proof of a better plan. The blind comparison tests that.
 
@@ -112,7 +115,7 @@ Not used yet: liked or disliked categories.
 
 ## Scenarios
 
-Scenarios 1–23 and 27–29 are files in `backend/evaluation/scenarios/`. 24 and 25 are in `backend/tests/test_rescheduling.py`.
+Scenarios 1–23 and 27–30 are files in `backend/evaluation/scenarios/`. 24 and 25 are in `backend/tests/test_rescheduling.py`.
 
 | # | Situation | Must happen | Status |
 |---|---|---|---|
@@ -145,6 +148,7 @@ Scenarios 1–23 and 27–29 are files in `backend/evaluation/scenarios/`. 24 an
 | 27 | A dentist appointment is added on top of a planned task | The appointment stays; moving the task is proposed | Passing |
 | 28 | A new task fits in the free time | Nothing moves, even for better focus hours | Passing |
 | 29 | One free hour, and the gym is 25 minutes away | The gym goes where both trips fit too | Passing |
+| 30 | Hard work, asked for in the evening | Goes in the evening, not in the focus hours | Passing |
 
 ## Sample weeks
 
@@ -179,6 +183,14 @@ Events have the status `planned`, `in_progress`, `needs_check_in`, `completed`, 
 - A suggestion can be answered once. It is refused with 409 if the tasks, calendar or preferences have changed since, or if its first session should have started more than 10 minutes ago. Ask for a new preview then.
 - Deadlines are `on_track`, `tight` (needs the day it is due) or `wont_fit`, with the missing or spare minutes.
 - `recommended` is true only when there is one option.
+
+## Drafts from the assistant
+
+Gemini only turns what the user said into drafts. It never sees the calendar and never picks a time.
+
+- `POST /assistant/plan` and `/assistant/preview` find times for the drafts. Nothing on the calendar moves and nothing is saved.
+- A draft with an exact time ("dentist at 3") is only checked, and is saved as a pinned commitment. Any other draft becomes a task with one planned session.
+- `POST /assistant/confirm` checks the times again and saves all drafts or none. It answers 409 if a time is no longer free.
 
 ## Trying it out by hand
 

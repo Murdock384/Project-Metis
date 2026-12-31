@@ -18,6 +18,7 @@ from app.core.scheduling.types import (
     PlanPreferences,
     PlanRequest,
     PlanTask,
+    PreferredTime,
 )
 
 COMFORTABLE_MINUTES = 4 * 60
@@ -27,6 +28,12 @@ EXAM_PRESSURE = {0: 4, 1: 3, 2: 1}
 # Revision is due within this time before its exam.
 REVISION_DUE = timedelta(hours=24)
 AVERAGE_DIFFICULTY = 3
+# A session should start between these hours.
+PREFERRED_HOURS = {
+    PreferredTime.MORNING: (0, 12),
+    PreferredTime.AFTERNOON: (12, 17),
+    PreferredTime.EVENING: (17, 24),
+}
 
 
 class ComfortWeights(BaseModel):
@@ -46,6 +53,8 @@ class ComfortWeights(BaseModel):
     exams: NonNegativeInt = 8
     # Per minute and day waited, twice that with a deadline.
     timing: NonNegativeInt = 1
+    # Per session outside the part of the day the user asked for.
+    preferred_time: NonNegativeInt = 400
 
 
 WEIGHTS = ComfortWeights()
@@ -62,6 +71,7 @@ class ComfortPoints:
     crowding: int = 0
     exams: int = 0
     timing: int = 0
+    preferred_time: int = 0
 
     @property
     def total(self) -> int:
@@ -80,6 +90,7 @@ class PlanScore:
     short_sessions: int
     crowded_minutes: int
     near_exam_minutes: int
+    unpreferred_sessions: int
 
     @property
     def percent(self) -> float:
@@ -90,7 +101,23 @@ class ComfortRules:
     """What the parts of the score mean, shared with the solver."""
 
     @staticmethod
-    def hardness(task: PlanTask) -> int:
+    def preferred_window(prefs: PlanPreferences, task: PlanTask) -> tuple[int, int] | None:
+        """Minutes from the start of the working day in which a session should
+        start. None without a wish, or if it lies outside working hours."""
+        if task.preferred_time is None:
+            return None
+        start, end = (
+            max(0, min(hour, prefs.work_end_hour) - prefs.work_start_hour) * 60
+            for hour in PREFERRED_HOURS[task.preferred_time]
+        )
+        return (start, end) if end > start else None
+
+    @staticmethod
+    def hardness(prefs: PlanPreferences, task: PlanTask) -> int:
+        """How much the task needs focus hours. A part of the day the user
+        asked for replaces that general rule."""
+        if ComfortRules.preferred_window(prefs, task):
+            return 0
         return max(0, task.difficulty - AVERAGE_DIFFICULTY)
 
     @staticmethod
@@ -150,7 +177,7 @@ class PlanScorer:
         evening = (ComfortRules.evening_start(prefs), 24 * 60)
 
         focus = late = timing = unfocused = evening_minutes = short = 0
-        exams = near_exam = 0
+        exams = near_exam = unpreferred = 0
         per_day: dict[date, int] = defaultdict(int)
         per_task: dict[int, int] = defaultdict(int)
         for session in plan.sessions:
@@ -164,7 +191,12 @@ class PlanScorer:
             exams += pressure * session.minutes
             near_exam += session.minutes if pressure else 0
 
-            hardness = ComfortRules.hardness(task)
+            preferred = ComfortRules.preferred_window(prefs, task)
+            if preferred:
+                offset = PlanScorer._offset(day, session.start)
+                unpreferred += not preferred[0] <= offset < preferred[1]
+
+            hardness = ComfortRules.hardness(prefs, task)
             if hardness:
                 outside = session.minutes - PlanScorer._overlap(session, day, focus_window)
                 in_evening = PlanScorer._overlap(session, day, evening)
@@ -189,6 +221,7 @@ class PlanScorer:
             crowding=weights.crowding * crowded,
             exams=weights.exams * exams,
             timing=timing,
+            preferred_time=weights.preferred_time * unpreferred,
         )
         return PlanScore(
             lost=lost,
@@ -200,6 +233,7 @@ class PlanScorer:
             short_sessions=short,
             crowded_minutes=crowded,
             near_exam_minutes=near_exam,
+            unpreferred_sessions=unpreferred,
         )
 
     @staticmethod
@@ -218,7 +252,7 @@ class PlanScorer:
             last_day = len(days) - 1
             if task.id in due:
                 last_day = sum(day.start < task.deadline for day in days[1:])
-            hardness = ComfortRules.hardness(task)
+            hardness = ComfortRules.hardness(prefs, task)
             sessions, short = 1, 0
             if ComfortRules.short_limit(task):
                 # Only one session may be under the minimum.
@@ -231,6 +265,8 @@ class PlanScorer:
                 per_minute += weights.exams * max(EXAM_PRESSURE.values())
             most += minutes * per_minute
             most += weights.scrap * (sessions - 1 + short)
+            if ComfortRules.preferred_window(prefs, task):
+                most += weights.preferred_time * sessions
             most += weights.timing * task.importance * slots * sessions
         return most
 

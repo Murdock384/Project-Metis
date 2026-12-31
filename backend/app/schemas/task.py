@@ -3,11 +3,19 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
+from app.core.scheduling.types import PreferredTime
 from app.schemas.location import LocationInput
 
 TaskStatus = Literal["pending", "scheduled", "done"]
 
-NULLABLE_FIELDS = {"category", "deadline", "earliest_start", "location", "travel_minutes"}
+NULLABLE_FIELDS = {
+    "category",
+    "deadline",
+    "earliest_start",
+    "preferred_time",
+    "location",
+    "travel_minutes",
+}
 
 
 class TaskBase(BaseModel):
@@ -17,6 +25,7 @@ class TaskBase(BaseModel):
     estimated_minutes: int = Field(default=30, gt=0, le=24 * 60)
     category: str | None = Field(default=None, max_length=60)
 
+    preferred_time: PreferredTime | None = None
     splittable: bool = False
     min_session_minutes: int = Field(default=30, ge=5, le=24 * 60)
     max_session_minutes: int = Field(default=120, ge=5, le=24 * 60)
@@ -45,6 +54,7 @@ class TaskUpdate(BaseModel):
     category: str | None = Field(default=None, max_length=60)
     deadline: AwareDatetime | None = None
     earliest_start: AwareDatetime | None = None
+    preferred_time: PreferredTime | None = None
     splittable: bool | None = None
     min_session_minutes: int | None = Field(default=None, ge=5, le=24 * 60)
     max_session_minutes: int | None = Field(default=None, ge=5, le=24 * 60)

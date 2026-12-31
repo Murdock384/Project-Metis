@@ -26,13 +26,14 @@ class DayQuality:
         terms = [WEIGHTS.slack * DayQuality.due_day_work(request, candidates)]
         for number, candidate in enumerate(candidates):
             terms.append(DayQuality._lateness(model, candidate, number))
+            terms.append(DayQuality._unpreferred(model, request, candidate, number))
             # An exam blocks its own time, so a free stretch is wholly before
             # or after it.
             window = candidate.window
             opening = window.day.start + timedelta(minutes=window.start)
             pressure = ComfortRules.exam_pressure(request, candidate.task, opening)
             terms.append(WEIGHTS.exams * pressure * candidate.length)
-            hardness = ComfortRules.hardness(candidate.task)
+            hardness = ComfortRules.hardness(request.preferences, candidate.task)
             if hardness:
                 focus = DayQuality._focus_minutes(model, request, candidate, number)
                 evening = DayQuality._evening_minutes(model, request, candidate, number)
@@ -72,6 +73,22 @@ class DayQuality:
         model.Add(time_of_day == candidate.slot).OnlyEnforceIf(candidate.used)
         model.Add(time_of_day == 0).OnlyEnforceIf(candidate.used.Not())
         return per_minute * candidate.length + WEIGHTS.timing * task.importance * time_of_day
+
+    @staticmethod
+    def _unpreferred(
+        model: cp_model.CpModel, request: PlanRequest, candidate: Candidate, number: int
+    ) -> cp_model.LinearExprT:
+        """The cost of starting outside the part of the day the user asked for."""
+        preferred = ComfortRules.preferred_window(request.preferences, candidate.task)
+        if preferred is None:
+            return 0
+        start, end = preferred
+        inside = model.NewBoolVar(f"preferred_{number}")
+        model.Add(candidate.start >= start).OnlyEnforceIf(inside)
+        model.Add(candidate.start < end).OnlyEnforceIf(inside)
+        outside = model.NewBoolVar(f"unpreferred_{number}")
+        model.Add(outside >= candidate.used - inside)
+        return WEIGHTS.preferred_time * outside
 
     @staticmethod
     def _focus_minutes(

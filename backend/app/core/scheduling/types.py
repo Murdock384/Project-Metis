@@ -32,6 +32,15 @@ MOST_TASK_MINUTES = 8 * 60
 MOST_BUSY_MINUTES = 10 * 60
 
 
+
+class PreferredTime(StrEnum):
+    """The part of the day the user asked for."""
+
+    MORNING = "morning"
+    AFTERNOON = "afternoon"
+    EVENING = "evening"
+
+
 class PlanPreferences(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -75,6 +84,7 @@ class PlanTask(BaseModel):
     difficulty: int = 3
     deadline: AwareDatetime | None = None
     earliest_start: AwareDatetime | None = None
+    preferred_time: PreferredTime | None = None
     splittable: bool = False
     min_session_minutes: PositiveInt = 30
     max_session_minutes: PositiveInt = 120

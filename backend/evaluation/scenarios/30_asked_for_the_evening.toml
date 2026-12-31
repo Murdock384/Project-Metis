@@ -1,0 +1,21 @@
+description = "Hard work the user wants to do in the evening goes there, not in the focus hours"
+needs = "metis"
+now = 2027-01-04T08:00:00
+
+[[tasks]]
+title = "Practise piano"
+minutes = 60
+difficulty = 4
+preferred_time = "evening"
+
+[[tasks]]
+title = "Essay"
+minutes = 60
+difficulty = 4
+
+[expect]
+fully_scheduled = ["Practise piano", "Essay"]
+
+[expect.starts_between]
+"Practise piano" = [17, 21]
+"Essay" = [9, 12]

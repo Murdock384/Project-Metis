@@ -31,6 +31,9 @@ class Task(Base):
     deadline: Mapped[datetime | None] = mapped_column(nullable=True)
     earliest_start: Mapped[datetime | None] = mapped_column(nullable=True)
 
+    # "morning", "afternoon" or "evening". Only a preference.
+    preferred_time: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
     splittable: Mapped[bool] = mapped_column(default=False)
     min_session_minutes: Mapped[int] = mapped_column(default=30)
     max_session_minutes: Mapped[int] = mapped_column(default=120)

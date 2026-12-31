@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, NaiveDatetime
 
-from app.core.scheduling.types import OptionKind, PlanPreferences
+from app.core.scheduling.types import OptionKind, PlanPreferences, PreferredTime
 
 
 class ScenarioPreferences(BaseModel):
@@ -38,6 +38,7 @@ class ScenarioTask(BaseModel):
     difficulty: int = 3
     deadline: NaiveDatetime | None = None
     earliest_start: NaiveDatetime | None = None
+    preferred_time: PreferredTime | None = None
     splittable: bool = False
     min_session_minutes: int = 30
     max_session_minutes: int = 120

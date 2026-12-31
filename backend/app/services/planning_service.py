@@ -80,6 +80,7 @@ def _plan_task(task: Task, now: datetime) -> PlanTask:
         difficulty=task.difficulty,
         deadline=task.deadline,
         earliest_start=task.earliest_start,
+        preferred_time=task.preferred_time,
         splittable=task.splittable,
         min_session_minutes=task.min_session_minutes,
         max_session_minutes=task.max_session_minutes,

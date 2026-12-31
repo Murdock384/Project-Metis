@@ -82,6 +82,7 @@ def print_score(request: PlanRequest, plan: Plan) -> None:
         "extra sessions": str(score.extra_sessions),
         "sessions too short": str(score.short_sessions),
         "other work close to an exam": f"{score.near_exam_minutes} min",
+        "sessions at another time of day than asked": str(score.unpreferred_sessions),
         "beyond a 4-hour day": f"{score.crowded_minutes} min",
     }
     shown = ", ".join(f"{name}: {value}" for name, value in parts.items() if value[0] != "0")
