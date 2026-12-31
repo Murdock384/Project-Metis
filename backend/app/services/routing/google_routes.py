@@ -25,7 +25,19 @@ from app.services.routing.base import (
     RouteProviderError,
 )
 
-FIELD_MASK = "routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.duration,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction,routes.legs.steps.transitDetails,routes.legs.steps.startLocation,routes.legs.steps.endLocation"
+# Google refuses the whole request if any name is wrong. A step has a
+# `staticDuration`; only routes and legs have a `duration`.
+FIELD_MASK = ",".join(
+    [
+        "routes.duration",
+        "routes.distanceMeters",
+        "routes.legs.steps.travelMode",
+        "routes.legs.steps.staticDuration",
+        "routes.legs.steps.distanceMeters",
+        "routes.legs.steps.navigationInstruction",
+        "routes.legs.steps.transitDetails",
+    ]
+)
 
 
 class GoogleRoutesProvider:
