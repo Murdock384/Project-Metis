@@ -224,6 +224,13 @@ def test_gemini_failures(client, gemini, error, status):
     assert plan(client, "things").status_code == status
 
 
+def test_out_of_credit_points_to_billing(client, gemini):
+    gemini.error = ApiError("Your prepayment credits are depleted.", 402)
+    response = plan(client, "things")
+    assert response.status_code == 503
+    assert "billing" in response.json()["detail"]
+
+
 def test_missing_key(client, gemini, monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "")
     response = plan(client, "things")

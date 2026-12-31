@@ -233,6 +233,10 @@ def _to_assistant_error(error: Exception) -> AssistantError:
         return AssistantError(504, "The assistant took too long to answer. Please try again.")
     if status in (401, 403) or "api key" in str(error).lower():
         return AssistantError(503, "Gemini rejected the API key. Check GEMINI_API_KEY.")
+    if status == 402:
+        return AssistantError(
+            503, "The Gemini project is out of credit. Check its billing in Google AI Studio."
+        )
     if status == 404:
         return AssistantError(
             503, f"Gemini model '{settings.gemini_model}' isn't available. Check GEMINI_MODEL."
